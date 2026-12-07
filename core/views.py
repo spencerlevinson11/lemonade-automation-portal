@@ -54,6 +54,7 @@ from .forms import (
     ScheduleGlobalNoteForm,
     OrderContainerForm,
     OrderContainerLineForm,
+    RetrieverOrderContainerLineForm,
     OrderContainerDocumentForm,
     OrderContainerTagForm,
     IndustryRelationshipNodeForm,
@@ -5208,6 +5209,8 @@ def order_tracker_view(request):
     else:
         containers = containers.order_by("-updated_at", "-created_at")
 
+    containers = containers.prefetch_related("lines")
+
     # Split active vs delivered (delivered means status == "Delivered" case-insensitive)
     delivered_q = Q(status__iexact="delivered")
     delivered_containers = list(containers.filter(delivered_q))
@@ -5234,6 +5237,15 @@ def order_tracker_view(request):
                 delivered_containers.append(demo_row)
             else:
                 active_containers.append(demo_row)
+
+    if demo_mode:
+        from core.demo_tracker import demo_dashboard_contents, demo_item_aliases
+        item_aliases = demo_item_aliases(company)
+        for c in active_containers + delivered_containers:
+            c.dashboard_contents = demo_dashboard_contents(request, c, item_aliases)
+    else:
+        for c in active_containers + delivered_containers:
+            c.dashboard_contents = c.lines.all()
 
     # JSONCargo targeted sync options. These are built from the same visible,
     # non-archived tracker rows so the dropdowns match what the user can see.
@@ -6614,10 +6626,12 @@ def order_container_edit_view(request, container_id: int | None = None):
         else:
             container = get_object_or_404(OrderContainer, pk=container_id, company=company)
 
+    from .services.tracker_customer_options import is_retriever_company
+    show_mould = is_retriever_company(company) and user == company.owner
     LineFormSet = inlineformset_factory(
         parent_model=OrderContainer,
         model=OrderContainerLine,
-        form=OrderContainerLineForm,
+        form=RetrieverOrderContainerLineForm if show_mould else OrderContainerLineForm,
         extra=3,
         can_delete=True,
     )
@@ -6796,6 +6810,7 @@ def order_container_edit_view(request, container_id: int | None = None):
             "form": form,
             "tracker_is_retriever": is_retriever_company(company),
             "tracker_owner_options": owner_names(company),
+            "show_mould": show_mould,
             "formset": formset,
             "doc_formset": doc_formset,
             "tag_formset": tag_formset,
