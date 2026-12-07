@@ -321,6 +321,24 @@ def make_demo_containers(request, active, delivered):
 
 
 
+def demo_dashboard_contents(request, container, aliases):
+    """Return only anonymized content and quantities, honoring session edits."""
+    from types import SimpleNamespace
+    change = request.session.get(SESSION_KEY, {}).get(str(container.pk), {})
+    if "lines" in change:
+        rows = change["lines"]
+    elif str(container.pk) in _session_created(request):
+        rows = []
+    else:
+        rows = [
+            {"item_description": line.item_description, "pallets": line.pallets,
+             "units_per_pallet": line.units_per_pallet} for line in container.lines.all()]
+    return [SimpleNamespace(item_description=demo_item_alias(row.get("item_description"), aliases),
+                            pallets=int(row.get("pallets") or 0),
+                            units_per_pallet=int(row.get("units_per_pallet") or 0))
+            for row in rows if row.get("item_description")]
+
+
 def _session_created(request):
     return request.session.get(DEMO_CREATED_KEY, {})
 
@@ -954,6 +972,11 @@ def demo_recap_containers(request):
         attach_lines(row, [], change)
         rows.append(row)
     return rows
+
+
+
+
+
 
 
 
