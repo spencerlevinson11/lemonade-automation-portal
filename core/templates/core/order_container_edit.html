@@ -553,7 +553,8 @@
         <table id="linesTable">
           <thead>
             <tr>
-              <th style="width:52%;">Item</th>
+              <th style="width:{% if show_mould %}40{% else %}52{% endif %}%;">Item</th>
+              {% if show_mould %}<th style="width:12%;">Mould number</th>{% endif %}
               <th style="width:14%;">Pallets</th>
               <th style="width:18%;">Units / pallet</th>
               <th style="width:16%;">Delete</th>
@@ -567,6 +568,7 @@
                   {{ f.item_description.errors }}
                   {{ f.id }}
                 </td>
+                {% if show_mould %}<td>{{ f.mould_number }}{{ f.mould_number.errors }}</td>{% endif %}
                 <td>
                   {{ f.pallets }}
                   {{ f.pallets.errors }}
@@ -591,6 +593,7 @@
               __ITEM__
               __ID__
             </td>
+            {% if show_mould %}<td>__MOULD__</td>{% endif %}
             <td>__PALLETS__</td>
             <td>__UPP__</td>
             <td>
@@ -786,6 +789,9 @@
 
         let html = tpl.innerHTML;
         html = html.replace("__ITEM__", item);
+        {% if show_mould %}
+        html = html.replace("__MOULD__", `<input type="text" name="${prefix}-${formIndex}-mould_number" maxlength="50" placeholder="e.g., N1" class="input" />`);
+        {% endif %}
         html = html.replace("__PALLETS__", pallets);
         html = html.replace("__UPP__", upp);
         html = html.replace("__DEL__", del);
@@ -857,6 +863,9 @@
   </div>
 </body>
 </html>
+
+
+
 
 
 
