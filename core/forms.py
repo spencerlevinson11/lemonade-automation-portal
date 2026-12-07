@@ -526,6 +526,13 @@ class OrderContainerLineForm(forms.ModelForm):
 # =========================
 
 
+class RetrieverOrderContainerLineForm(OrderContainerLineForm):
+    class Meta(OrderContainerLineForm.Meta):
+        fields = ["item_description", "mould_number", "pallets", "units_per_pallet"]
+        widgets = {**OrderContainerLineForm.Meta.widgets,
+                   "mould_number": forms.TextInput(attrs={"placeholder": "e.g., N1"})}
+
+
 class IndustryRelationshipNodeForm(forms.ModelForm):
     class Meta:
         model = IndustryRelationshipNode
@@ -559,7 +566,6 @@ class IndustryRelationshipEdgeForm(forms.ModelForm):
         if source and target and source == target:
             raise forms.ValidationError("Source and target must be different nodes.")
         return cleaned
-
 
 
 
