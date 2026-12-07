@@ -722,7 +722,7 @@
                 <div style="margin-top:8px; overflow-wrap:anywhere;">
                   <strong>Contents:</strong>
                   {% for line in c.dashboard_contents %}
-                    <div class="tiny">{{ line.item_description }}{% if line.pallets %} — {{ line.pallets }} pallets{% endif %}{% if line.units_per_pallet %} × {{ line.units_per_pallet }}{% endif %}</div>
+                    <div class="tiny">{{ line.item_description }}{% if tracker_is_retriever and line.mould_number %} (Mould: {{ line.mould_number }}){% endif %}{% if line.pallets %} — {{ line.pallets }} pallets{% endif %}{% if line.units_per_pallet %} × {{ line.units_per_pallet }}{% endif %}</div>
                   {% empty %}<span class="muted tiny"> No contents entered</span>{% endfor %}
                 </div>
               </td>
@@ -873,7 +873,7 @@
                 <div style="margin-top:8px; overflow-wrap:anywhere;">
                   <strong>Contents:</strong>
                   {% for line in c.dashboard_contents %}
-                    <div class="tiny">{{ line.item_description }}{% if line.pallets %} — {{ line.pallets }} pallets{% endif %}{% if line.units_per_pallet %} × {{ line.units_per_pallet }}{% endif %}</div>
+                    <div class="tiny">{{ line.item_description }}{% if tracker_is_retriever and line.mould_number %} (Mould: {{ line.mould_number }}){% endif %}{% if line.pallets %} — {{ line.pallets }} pallets{% endif %}{% if line.units_per_pallet %} × {{ line.units_per_pallet }}{% endif %}</div>
                   {% empty %}<span class="muted tiny"> No contents entered</span>{% endfor %}
                 </div>
                 </td>
@@ -1327,6 +1327,7 @@
 
 </body>
 </html>
+
 
 
 
