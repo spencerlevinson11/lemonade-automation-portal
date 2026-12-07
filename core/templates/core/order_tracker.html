@@ -719,6 +719,12 @@
                   {% if c.booking_number %}Booking: {{ c.booking_number }} • {% endif %}
                   {% if c.bill_of_lading_number %}BOL: {{ c.bill_of_lading_number }}{% endif %}
                 </div>
+                <div style="margin-top:8px; overflow-wrap:anywhere;">
+                  <strong>Contents:</strong>
+                  {% for line in c.dashboard_contents %}
+                    <div class="tiny">{{ line.item_description }}{% if line.pallets %} — {{ line.pallets }} pallets{% endif %}{% if line.units_per_pallet %} × {{ line.units_per_pallet }}{% endif %}</div>
+                  {% empty %}<span class="muted tiny"> No contents entered</span>{% endfor %}
+                </div>
               </td>
               <td>{% if c.po_number %}{{ c.po_number }}{% else %}<span class="muted">—</span>{% endif %}</td>
               <td>
@@ -864,6 +870,12 @@
                     {% if c.booking_number %}Booking: {{ c.booking_number }} • {% endif %}
                     {% if c.bill_of_lading_number %}BOL: {{ c.bill_of_lading_number }}{% endif %}
                   </div>
+                <div style="margin-top:8px; overflow-wrap:anywhere;">
+                  <strong>Contents:</strong>
+                  {% for line in c.dashboard_contents %}
+                    <div class="tiny">{{ line.item_description }}{% if line.pallets %} — {{ line.pallets }} pallets{% endif %}{% if line.units_per_pallet %} × {{ line.units_per_pallet }}{% endif %}</div>
+                  {% empty %}<span class="muted tiny"> No contents entered</span>{% endfor %}
+                </div>
                 </td>
                 <td>{% if c.po_number %}{{ c.po_number }}{% else %}<span class="muted">—</span>{% endif %}</td>
                 <td>
@@ -1315,6 +1327,13 @@
 
 </body>
 </html>
+
+
+
+
+
+
+
 
 
 
