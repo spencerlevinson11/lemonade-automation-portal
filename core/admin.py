@@ -106,6 +106,7 @@ class ProjectPlanEntryAdmin(admin.ModelAdmin):
 
 class OrderContainerLineInline(admin.TabularInline):
     model = OrderContainerLine
+    exclude = ("mould_number",)
     extra = 0
 
 
@@ -219,5 +220,6 @@ class IndustryRelationshipEdgeAdmin(admin.ModelAdmin):
 admin.site.site_header = "Automation Portal Admin"
 admin.site.site_title = "Automation Portal"
 admin.site.index_title = "Control center for your automations"
+
 
 
