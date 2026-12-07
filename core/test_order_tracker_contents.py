@@ -55,3 +55,35 @@ class OrderTrackerContentsTests(TestCase):
         form.save()
         self.line.refresh_from_db()
         self.assertEqual(self.line.mould_number, 'N3')
+
+    def test_inventory_search(self):
+        OrderContainerLine.objects.create(container=self.order, item_description='Private product second line', mould_number='N2')
+        delivered = OrderContainer.objects.create(company=self.company, customer_name='Delivered customer', status='Delivered')
+        OrderContainerLine.objects.create(container=delivered, item_description='Private product', mould_number='N2')
+        self.client.force_login(self.retriever)
+        for query in ('PRIVATE PRODUCT', 'n2'):
+            response = self.client.get(reverse('order_tracker'), {'q': query})
+            self.assertEqual([c.pk for c in response.context['containers']], [self.order.pk])
+            self.assertEqual([c.pk for c in response.context['delivered_containers']], [delivered.pk])
+        self.client.force_login(self.other)
+        OrderContainerLine.objects.filter(container=self.other_order).update(mould_number='N2')
+        response = self.client.get(reverse('order_tracker'), {'q': 'n2'})
+        self.assertFalse(response.context['containers'])
+        response = self.client.get(reverse('order_tracker'), {'q': 'other product'})
+        self.assertEqual([c.pk for c in response.context['containers']], [self.other_order.pk])
+
+    def test_demo_inventory_search(self):
+        self.client.force_login(self.demo)
+        alias = demo_item_aliases(self.company)['Private product']
+        for query in ('Private product', 'N2'):
+            response = self.client.get(reverse('order_tracker'), {'q': query})
+            self.assertFalse(response.context['containers'])
+        response = self.client.get(reverse('order_tracker'), {'q': alias.lower()})
+        self.assertEqual([c.pk for c in response.context['containers']], [self.order.pk])
+        session = self.client.session
+        session[SESSION_KEY] = {str(self.order.pk): {'lines': [{'item_description': 'Temporary item', 'pallets': 1, 'units_per_pallet': 10}]}}
+        session.save()
+        from core.demo_tracker import demo_item_alias
+        edited_alias = demo_item_alias('Temporary item', demo_item_aliases(self.company))
+        response = self.client.get(reverse('order_tracker'), {'q': edited_alias})
+        self.assertEqual([c.pk for c in response.context['containers']], [self.order.pk])
