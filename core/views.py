@@ -5150,28 +5150,9 @@ def order_tracker_view(request):
     sort = (request.GET.get("sort") or "").strip()
     direction = (request.GET.get("dir") or "desc").strip().lower()
 
-    if q and demo_mode:
-        # Resolve the visible pseudonym before searching the source queryset.
-        # The mapping includes the same unarchived orders as the dashboard and
-        # uses the same stable sorted names as make_demo_containers().
-        from core.demo_tracker import demo_customer_aliases, _source_company
-        aliases = demo_customer_aliases(_source_company())
-        alias_matches = [real for real, alias in aliases.items() if q.casefold() in alias.casefold()]
-        # Exact/partial demo labels work, while location, PO and container
-        # searches remain available without exposing source customer names.
-        alias_q = Q(customer_name__in=alias_matches) if alias_matches else Q(pk__in=[])
-        containers = containers.filter(
-            alias_q
-            | Q(location_name__icontains=q)
-            | Q(po_number__icontains=q)
-            | Q(rpc_number__icontains=q)
-            | Q(container_number__icontains=q)
-            | Q(carrier__icontains=q)
-            | Q(booking_number__icontains=q)
-            | Q(bill_of_lading_number__icontains=q)
-        )
-    elif q:
-        containers = containers.filter(
+    from .services.tracker_customer_options import is_retriever_company
+    if q and not demo_mode:
+        search_q = (
             Q(customer_name__icontains=q)
             | Q(location_name__icontains=q)
             | Q(po_number__icontains=q)
@@ -5180,7 +5161,11 @@ def order_tracker_view(request):
             | Q(carrier__icontains=q)
             | Q(booking_number__icontains=q)
             | Q(bill_of_lading_number__icontains=q)
+            | Q(lines__item_description__icontains=q)
         )
+        if is_retriever_company(company):
+            search_q |= Q(lines__mould_number__icontains=q)
+        containers = containers.filter(search_q).distinct()
 
     if status:
         containers = filter_by_status(containers, status)
@@ -5243,6 +5228,21 @@ def order_tracker_view(request):
         item_aliases = demo_item_aliases(company)
         for c in active_containers + delivered_containers:
             c.dashboard_contents = demo_dashboard_contents(request, c, item_aliases)
+        if q:
+            # Match only displayed values, including temporary demo edits.
+            # Never search hidden source product names or mould numbers.
+            needle = q.casefold()
+            fields = ("customer_name", "location_name", "po_number", "rpc_number",
+                      "container_number", "carrier", "booking_number", "bill_of_lading_number")
+
+            def matches_demo_search(c):
+                return (any(needle in str(getattr(c, field, "") or "").casefold()
+                            for field in fields)
+                        or any(needle in line.item_description.casefold()
+                               for line in c.dashboard_contents))
+
+            active_containers = [c for c in active_containers if matches_demo_search(c)]
+            delivered_containers = [c for c in delivered_containers if matches_demo_search(c)]
     else:
         for c in active_containers + delivered_containers:
             c.dashboard_contents = c.lines.all()
