@@ -619,6 +619,7 @@ class OrderContainerLine(models.Model):
     )
 
     item_description = models.CharField(max_length=255)
+    mould_number = models.CharField(max_length=50, blank=True, default="")
     pallets = models.PositiveIntegerField(default=0)
     units_per_pallet = models.PositiveIntegerField(default=0)
     total_units = models.PositiveIntegerField(default=0)
@@ -1087,6 +1088,11 @@ class IndustryRelationshipEdge(models.Model):
 
     def __str__(self) -> str:
         return f"{self.source} {self.label} {self.target}"
+
+
+
+
+
 
 
 
