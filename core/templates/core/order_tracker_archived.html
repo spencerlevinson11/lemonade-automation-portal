@@ -213,7 +213,7 @@
                   <span class="muted">—</span>
                 {% endif %}
               </td>
-              <td>{% if c.estimated_delivery_date %}{{ c.estimated_delivery_date }}{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td>{% if c.estimated_delivery_date %}{{ c.estimated_delivery_date }}{% else %}<span class="muted">—</span>{% endif %}{% if not demo_mode %}<div class="muted tiny">Actual: {{ c.actual_delivery_date|date:"Y-m-d"|default:"Not recorded" }}</div>{% endif %}</td>
               <td class="muted" style="font-size:0.85rem;">{% if c.archived_at %}{{ c.archived_at|date:"Y-m-d" }}{% else %}—{% endif %}</td>
               <td>
                 {% if demo_mode %}<form method="post" action="{% url 'order_tracker_demo_archive' c.id %}" style="display:inline;"><input type="hidden" name="action" value="unarchive">{% else %}<form method="post" action="{% url 'order_container_unarchive' c.id %}" style="display:inline;">{% endif %}
