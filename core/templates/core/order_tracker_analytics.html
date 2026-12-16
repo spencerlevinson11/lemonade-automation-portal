@@ -72,7 +72,7 @@
   <header>
     <div>
       <h1>Shipment analytics</h1>
-      <p class="hint">Delivery performance, carrier reliability and discharge-port ETA changes.</p>
+      <p class="hint">Early deliveries count as on time. For a requested month, the deadline is the last day of that month.</p>
     </div>
     <div class="period">
       <nav class="segments" aria-label="Reporting period">
@@ -104,7 +104,7 @@
           <table><thead><tr><th>Open order</th><th>Customer</th><th>Requested</th><th>Est. delivery</th><th>Archived</th></tr></thead>
           <tbody>{% for row in review %}
             <tr><td><a href="{% url 'order_container_edit' row.id %}">{{ row.rpc_number|default:row.id }}</a></td>
-            <td>{{ row.customer_name }}</td><td>{{ row.requested_date|date:"Y-m-d"|default:"—" }}</td>
+            <td>{{ row.customer_name }}</td><td>{% if row.requested_asap %}ASAP{% elif row.requested_date_text %}{{ row.requested_date_text }}{% else %}{{ row.requested_date|date:"Y-m-d"|default:"—" }}{% endif %}</td>
             <td>{{ row.estimated_delivery_date|date:"Y-m-d"|default:"—" }}</td><td>{{ row.is_archived|yesno:"Yes,No" }}</td></tr>
           {% endfor %}</tbody></table>
         </div>
@@ -120,7 +120,7 @@
       <article class="card metric-card">
         <div class="metric-label">{% if coverage.scored %}Estimated on-time rate{% else %}On-time delivery rate{% endif %}</div>
         <div class="metric-value">{% if shipment.eligible %}{{ shipment.on_time_rate|floatformat:1 }}<span class="unit">%</span>{% else %}—{% endif %}</div>
-        <p class="hint">{{ shipment.on_time }} on time · {{ shipment.eligible }} compared with exact requested dates</p>
+        <p class="hint">{{ shipment.on_time }} on time · {{ shipment.eligible }} compared with requested dates or months</p>
       </article>
       <article class="card metric-card">
         <div class="metric-label">{% if coverage.scored %}Estimated average delay{% else %}Average delivery delay{% endif %}</div>
@@ -129,7 +129,7 @@
       </article>
     </div>
     {% if shipment.no_requested_date or shipment.undated %}
-    <p class="coverage hint">{{ shipment.no_requested_date }} dated shipments in this period lack an exact requested date.
+    <p class="coverage hint">{{ shipment.no_requested_date }} dated shipments in this period lack a usable requested date or month.
       {{ shipment.undated }} delivered orders across all time have no usable date under this setting.
       They count toward the all-time total only.</p>
     {% endif %}
@@ -159,7 +159,7 @@
     <section class="card" aria-labelledby="carrier-heading">
       <div class="section-head"><div>
         <h2 id="carrier-heading">Carrier performance leaderboard</h2>
-        <p class="hint">{% if coverage.scored %}<strong>Estimated performance.</strong> {% endif %}Ranked by percentage of deliveries on or before their requested date, regardless of transit distance.</p>
+        <p class="hint">{% if coverage.scored %}<strong>Estimated performance.</strong> {% endif %}Ranked by on-time percentage. For month names without a year, we use the occurrence closest to delivery.</p>
       </div></div>
       {% if shipment.leaders %}
       <div class="table-wrap">
@@ -179,12 +179,13 @@
       </div>
       <p class="footnote">Rankings compare end-to-end delivery outcomes against each shipment's own requested date, not ocean transit times or delays attributable solely to the carrier. Small samples may be less reliable.</p>
       {% else %}
-        <div class="empty">No deliveries with a carrier, an exact requested date and a usable delivery date in this period.</div>
+        <div class="empty">No deliveries with a carrier, a requested date or month and a usable delivery date in this period.</div>
       {% endif %}
       {% if shipment.unknown_carrier %}<p class="footnote">{{ shipment.unknown_carrier }} otherwise eligible shipment{{ shipment.unknown_carrier|pluralize }} without a carrier excluded from the ranking.</p>{% endif %}
     </section>
   </div>
 
+  {% if show_ports %}
   <section class="card ports" aria-labelledby="port-heading">
     <div class="section-head"><div>
       <h2 id="port-heading">ETA volatility by discharge port</h2>
@@ -225,6 +226,7 @@
       Movement sums absolute changes; net slippage compares the latest ETA to the opening ETA. These are forecast changes, not actual arrival delays. Inland destination ETAs are excluded. Previously cleared API history cannot be recovered.
     </p>
   </section>
+  {% endif %}
   <p class="footnote">Archived delivered shipments are included. Analytics reads stored data and consumes no additional JSONCargo tracks.</p>
 </div>
 </body>
