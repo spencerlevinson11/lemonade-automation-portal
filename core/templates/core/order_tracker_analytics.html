@@ -76,8 +76,8 @@
     </div>
     <div class="period">
       <nav class="segments" aria-label="Reporting period">
-        <a href="?period=quarter" {% if period == 'quarter' %}aria-current="true"{% endif %}>Trailing quarter</a>
-        <a href="?period=all" {% if period == 'all' %}aria-current="true"{% endif %}>All time</a>
+        <a href="?period=quarter&amp;basis={{ basis }}" {% if period == 'quarter' %}aria-current="true"{% endif %}>Trailing quarter</a>
+        <a href="?period=all&amp;basis={{ basis }}" {% if period == 'all' %}aria-current="true"{% endif %}>All time</a>
       </nav>
       <div class="hint">{% if start %}{{ start|date:"M j, Y" }} – {{ today|date:"M j, Y" }} · 90 days{% else %}All recorded shipments through {{ today|date:"M j, Y" }}{% endif %}</div>
     </div>
@@ -87,37 +87,59 @@
     <div class="coverage hint">Demonstration: read-only aggregate metrics from the mirrored shipment data. Temporary demo edits are not included.</div>
   {% endif %}
   <section aria-label="Shipment performance">
+    <div class="coverage">
+      <nav class="segments" aria-label="Delivery dates">
+        <a href="?period={{ period }}&amp;basis=mixed" {% if basis == 'mixed' %}aria-current="true"{% endif %}>Include estimates</a>
+        <a href="?period={{ period }}&amp;basis=confirmed" {% if basis == 'confirmed' %}aria-current="true"{% endif %}>Confirmed only</a>
+      </nav>
+      <p><strong>{{ coverage.total }} orders marked Delivered across all time</strong></p>
+      <p class="hint">{{ coverage.confirmed }} confirmed · {{ coverage.estimates }} with only a usable delivery estimate · {{ coverage.missing }} without a usable date</p>
+      {% if basis == 'mixed' %}
+      <p class="hint">Confirmed dates take priority. In this period, {{ coverage.used }} orders use estimated delivery dates, including {{ coverage.scored }} in the on-time calculation. Estimates show the expected outcome and may differ from actual delivery.</p>
+      {% endif %}
+      {% if review %}
+      <details style="margin-top:10px">
+        <summary style="cursor:pointer;color:var(--accent)">Review missing confirmations across all time ({{ review|length }})</summary>
+        <div class="table-wrap" style="max-height:320px">
+          <table><thead><tr><th>Open order</th><th>Customer</th><th>Requested</th><th>Est. delivery</th><th>Archived</th></tr></thead>
+          <tbody>{% for row in review %}
+            <tr><td><a href="{% url 'order_container_edit' row.id %}">{{ row.rpc_number|default:row.id }}</a></td>
+            <td>{{ row.customer_name }}</td><td>{{ row.requested_date|date:"Y-m-d"|default:"—" }}</td>
+            <td>{{ row.estimated_delivery_date|date:"Y-m-d"|default:"—" }}</td><td>{{ row.is_archived|yesno:"Yes,No" }}</td></tr>
+          {% endfor %}</tbody></table>
+        </div>
+      </details>
+      {% endif %}
+    </div>
     <div class="cards">
       <article class="card metric-card">
         <div class="metric-label">Containers delivered</div>
         <div class="metric-value">{{ shipment.delivered }}</div>
-        <p class="hint">{% if period == 'all' %}{{ shipment.dated }} with confirmed delivery dates{% else %}With confirmed delivery dates in this period{% endif %}</p>
+        <p class="hint">{% if period == 'all' %}{{ shipment.dated }} with usable dates{% else %}{{ coverage.used }} placed in this period by estimate{% endif %}</p>
       </article>
       <article class="card metric-card">
-        <div class="metric-label">On-time delivery rate</div>
+        <div class="metric-label">{% if coverage.scored %}Estimated on-time rate{% else %}On-time delivery rate{% endif %}</div>
         <div class="metric-value">{% if shipment.eligible %}{{ shipment.on_time_rate|floatformat:1 }}<span class="unit">%</span>{% else %}—{% endif %}</div>
-        <p class="hint">{{ shipment.on_time }} on time · {{ shipment.eligible }} with exact requested and actual dates</p>
+        <p class="hint">{{ shipment.on_time }} on time · {{ shipment.eligible }} compared with exact requested dates</p>
       </article>
       <article class="card metric-card">
-        <div class="metric-label">Average delivery delay</div>
+        <div class="metric-label">{% if coverage.scored %}Estimated average delay{% else %}Average delivery delay{% endif %}</div>
         <div class="metric-value">{% if shipment.late %}{{ shipment.avg_delay|floatformat:1 }} <span class="unit">days</span>{% else %}—{% endif %}</div>
-        <p class="hint">{% if shipment.late %}Across {{ shipment.late }} late deliveries{% elif shipment.eligible %}No late deliveries in the eligible sample{% else %}No comparable deliveries yet{% endif %}</p>
+        <p class="hint">{% if shipment.late %}Across {{ shipment.late }} late orders{% elif shipment.eligible %}No late deliveries in the eligible sample{% else %}No comparable deliveries yet{% endif %}</p>
       </article>
     </div>
-    <div class="coverage hint">
-      <strong>Data coverage:</strong>
-      {{ shipment.undated }} delivered order{{ shipment.undated|pluralize }} without a confirmed delivery date across all time.
-      {% if period == 'quarter' %}These cannot be assigned to this quarter.{% else %}Included in the all-time delivered total, but not time-based statistics.{% endif %}
-      {{ shipment.no_requested_date }} dated shipment{{ shipment.no_requested_date|pluralize }} in the selected period excluded from on-time calculations because the requested date is missing, ASAP or a text window.
-      {% if not demo_mode %}Enter confirmed delivery dates in the order editor to improve coverage.{% endif %}
-    </div>
+    {% if shipment.no_requested_date or shipment.undated %}
+    <p class="coverage hint">{{ shipment.no_requested_date }} dated shipments in this period lack an exact requested date.
+      {{ shipment.undated }} delivered orders across all time have no usable date under this setting.
+      They count toward the all-time total only.</p>
+    {% endif %}
   </section>
 
   <div class="columns">
     <section class="card" aria-labelledby="volume-heading">
       <div class="section-head"><div>
         <h2 id="volume-heading">Monthly container volume</h2>
-        <p class="hint">Confirmed deliveries by month{% if period == 'quarter' %} within the selected 90 days{% endif %}.</p>
+        <p class="hint">{% if coverage.used %}Includes {{ coverage.used }} estimated delivery dates{% else %}Confirmed deliveries by month{% endif %}{% if period == 'quarter' %} within the selected 90 days{% endif %}.</p>
       </div></div>
       {% if shipment.dated %}
         <div class="volume-list">
@@ -130,14 +152,14 @@
           {% endfor %}
         </div>
       {% else %}
-        <div class="empty">No confirmed delivery dates in this period.</div>
+        <div class="empty">No usable delivery dates in this period.</div>
       {% endif %}
     </section>
 
     <section class="card" aria-labelledby="carrier-heading">
       <div class="section-head"><div>
         <h2 id="carrier-heading">Carrier performance leaderboard</h2>
-        <p class="hint">Ranked by percentage of deliveries on or before their requested date, regardless of transit distance.</p>
+        <p class="hint">{% if coverage.scored %}<strong>Estimated performance.</strong> {% endif %}Ranked by percentage of deliveries on or before their requested date, regardless of transit distance.</p>
       </div></div>
       {% if shipment.leaders %}
       <div class="table-wrap">
@@ -157,7 +179,7 @@
       </div>
       <p class="footnote">Rankings compare end-to-end delivery outcomes against each shipment's own requested date, not ocean transit times or delays attributable solely to the carrier. Small samples may be less reliable.</p>
       {% else %}
-        <div class="empty">No deliveries with a carrier, an exact requested date and a confirmed delivery date in this period.</div>
+        <div class="empty">No deliveries with a carrier, an exact requested date and a usable delivery date in this period.</div>
       {% endif %}
       {% if shipment.unknown_carrier %}<p class="footnote">{{ shipment.unknown_carrier }} otherwise eligible shipment{{ shipment.unknown_carrier|pluralize }} without a carrier excluded from the ranking.</p>{% endif %}
     </section>
