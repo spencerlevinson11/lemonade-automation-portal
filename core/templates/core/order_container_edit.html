@@ -421,6 +421,14 @@
             {{ form.estimated_delivery_date }}
             {{ form.estimated_delivery_date.errors }}
           </div>
+          {% if not demo_mode %}
+          <div class="field">
+            <label for="{{ form.actual_delivery_date.id_for_label }}">Actual delivery date</label>
+            {{ form.actual_delivery_date }}
+            {{ form.actual_delivery_date.errors }}
+            <div class="muted tiny">Confirmed delivery only. Used for Analytics when status is Delivered. Leave blank if unknown.</div>
+          </div>
+          {% endif %}
         </div>
 
         <div class="field" style="margin-top:14px;">
@@ -863,12 +871,6 @@
   </div>
 </body>
 </html>
-
-
-
-
-
-
 
 
 
