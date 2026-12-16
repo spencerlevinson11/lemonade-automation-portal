@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import copy
 import json
 import os
@@ -4909,35 +4907,6 @@ def order_container_delete_view(request, container_id: int):
     return redirect("order_tracker")
 
 
-@require_POST
-@login_required
-def order_container_toggle_delivered_view(request, container_id: int):
-    """Toggle an order between Active and Delivered.
-
-    Delivered is represented by status == 'Delivered' (case-insensitive).
-    When toggling from Delivered -> Active, we set status to 'In transit' (safe default).
-    """
-    user = request.user
-
-    if user.is_superuser:
-        container = get_object_or_404(OrderContainer, id=container_id)
-    else:
-        company = get_object_or_404(Company, owner=user)
-        container = get_object_or_404(OrderContainer, id=container_id, company=company)
-
-    if (container.status or "").strip().lower() == "delivered":
-        container.status = "In transit"
-        container.save(update_fields=["status", "updated_at"])
-        messages.success(request, "Order moved back to Active.")
-    else:
-        container.status = "Delivered"
-        container.save(update_fields=["status", "updated_at"])
-        messages.success(request, "Order marked Delivered.")
-
-    # Return to where the user was (keep filters), fall back to tracker.
-    return redirect(request.META.get("HTTP_REFERER") or "order_tracker")
-    
-
 def _jsoncargo_update_data(update) -> dict:
     """Return the flat JSONCargo data object saved on a tracking update."""
     if update is None:
@@ -6488,14 +6457,29 @@ def order_container_toggle_delivered_view(request, container_id: int):
 
     current = (container.status or "").strip()
     if current.lower() == "delivered":
-        # Re-open as active
         container.status = "In transit"
+        container.actual_delivery_date = None
         messages.success(request, "Order marked active.")
     else:
+        raw = (request.POST.get("actual_delivery_date") or "").strip()
+        # The dashboard supplies an explicitly confirmed date. Older clients
+        # without that field can mark status but cannot invent an actual date.
+        if raw:
+            try:
+                actual = datetime.date.fromisoformat(raw)
+                if actual > timezone.localdate():
+                    raise ValueError
+            except ValueError:
+                messages.error(request, "Enter a valid actual delivery date (not in the future).")
+                return redirect("order_tracker")
+        else:
+            actual = None
         container.status = "Delivered"
-        messages.success(request, "Order marked delivered.")
+        container.actual_delivery_date = actual
+        messages.success(request, "Order marked delivered." if actual else
+                         "Order marked delivered. Enter the confirmed delivery date in the order editor for Analytics.")
 
-    container.save(update_fields=["status", "updated_at"])
+    container.save(update_fields=["status", "actual_delivery_date", "updated_at"])
     return redirect("order_tracker")
 
 
@@ -7196,8 +7180,6 @@ def schedule_activity_toggle_done_view(request, pk):
     if back_d:
         return redirect(f"/automations/schedule/?d={back_d}&view={back_view}")
     return redirect("schedule_dashboard")
-
-
 
 
 
