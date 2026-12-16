@@ -6,7 +6,7 @@ from unittest.mock import patch
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -125,6 +125,7 @@ class AnalyticsIntegrationTests(TestCase):
         self.assertContains(response, "Monthly container volume")
         self.assertContains(response, "Carrier performance leaderboard")
 
+    @override_settings(SHOW_TRACKER_ETA_VOLATILITY=True)
     def test_demo_mirror_and_tenant_isolation(self):
         order = self.order()
         self.order(shipping_line_id="", carrier="Private free text carrier")
@@ -183,6 +184,7 @@ class AnalyticsIntegrationTests(TestCase):
                                   instance=order, company=self.company)
         self.assertFalse(form.is_valid())
 
+    @override_settings(SHOW_TRACKER_ETA_VOLATILITY=True)
     def test_sync_history_is_independent_of_pending_updates(self):
         order = self.order(status="In transit", actual_delivery_date=None, container_number="TEST1234567")
         def payload(eta):
@@ -245,3 +247,36 @@ class AnalyticsIntegrationTests(TestCase):
         self.assertNotContains(demo, "Private customer")
         self.assertEqual(demo.context["review"], [])
         self.assertEqual(demo.context["shipment"]["on_time_rate"], 50)
+
+    def test_month_end_early_late_and_sparse_history(self):
+        for day in [date(2024, 1, 20), date(2024, 2, 29), date(2024, 3, 1)]:
+            self.order(actual_delivery_date=day, requested_date=None, requested_date_text="February 2024")
+        self.order(actual_delivery_date=date(2024, 7, 1), requested_date=date(2024, 7, 10))
+        response = self.client.get(self.url, {"period": "all", "basis": "confirmed"})
+        stats = response.context["shipment"]
+        self.assertEqual(stats["on_time_rate"], 75)
+        self.assertEqual(stats["leaders"][0]["rate"], 75)
+        self.assertEqual(stats["avg_delay"], 1)
+        self.assertEqual([v["label"] for v in stats["volume"]], ["Jan 2024", "Feb 2024", "Mar 2024", "Jul 2024"])
+        self.assertNotContains(response, "ETA volatility")
+        self.assertEqual(response.context["ports"], [])
+
+    def test_month_estimate_and_year_rollover(self):
+        from core.services.tracker_analytics import requested_deadline
+        for text, delivered, expected in [
+            ("Jan", date(2025,12,31), date(2026,1,31)),
+            ("December", date(2026,1,1), date(2025,12,31)),
+            ("2024-02", self.today, date(2024,2,29)),
+            ("9/2026", self.today, date(2026,9,30)),
+            ("Sept. 2026", self.today, date(2026,9,30)),
+            ("Early December", self.today, None),
+        ]:
+            self.assertEqual(requested_deadline(dict(requested_date_text=text, requested_asap=False), delivered), expected)
+        self.order(actual_delivery_date=None, estimated_delivery_date=self.today,
+                   requested_date=None, requested_date_text=self.today.strftime("%B"))
+        response = self.client.get(self.url)
+        self.assertEqual(response.context["coverage"]["scored"], 1)
+        self.assertEqual(response.context["shipment"]["on_time_rate"], 100)
+        self.assertNotContains(response, "ETA volatility")
+        self.assertTrue(any(m["count"] == 0 for m in response.context["shipment"]["volume"]))
+
