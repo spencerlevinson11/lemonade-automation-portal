@@ -3,6 +3,7 @@
 Keep ETA forecasts separate from the editable tracker ETA (which can refer to rail,
 transshipment, or the final customer destination).
 """
+from calendar import monthrange
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 import re
@@ -177,8 +178,46 @@ def window_start(today, period):
     return today - timedelta(days=89) if period == "quarter" else None
 
 
+_MONTHS = {}
+for _number, _name in enumerate(
+    "january february march april may june july august september october november december".split(), 1
+):
+    _MONTHS[_name] = _MONTHS[_name[:3]] = _number
+_MONTHS["sept"] = 9
+
+
+def requested_deadline(order, delivery):
+    """Resolve an exact date or whole-month request to an inclusive deadline."""
+    if order["requested_asap"]:
+        return None
+    text = (order["requested_date_text"] or "").strip().casefold()
+    if not text:
+        return order["requested_date"]
+    # Require a whole month. Partial windows like "early May" stay unscored.
+    named = re.fullmatch(r"([a-z]+)\.?(?:[\s,./-]+([0-9]{4}))?", text)
+    numeric = re.fullmatch(r"(\d{1,2})[./-](\d{4})", text)
+    iso = re.fullmatch(r"(\d{4})[./-](\d{1,2})", text)
+    if named and named[1] in _MONTHS:
+        month = _MONTHS[named[1]]
+        if named[2]:
+            year = int(named[2])
+        else:
+            # Select the nearest occurrence, including Dec/Jan crossings.
+            offset = delivery.month - month
+            year = delivery.year + int(offset > 6) - int(offset < -6)
+    elif numeric:
+        month, year = map(int, numeric.groups())
+    elif iso:
+        year, month = map(int, iso.groups())
+    else:
+        return None
+    if 1 <= month <= 12 and 1 <= year <= 9999:
+        return date(year, month, monthrange(year, month)[1])
+    return None
+
+
 def shipment_metrics(orders, *, today, start, carrier_for):
-    """One order/container is one delivered shipment; only exact dates qualify."""
+    """One order/container is one delivered shipment; exact dates and full months qualify."""
     delivered = 0
     undated = 0
     dated = 0
@@ -188,7 +227,7 @@ def shipment_metrics(orders, *, today, start, carrier_for):
     carrier_groups = defaultdict(list)
     unknown_carrier = 0
     months = Counter()
-    earliest = None
+    estimated_scored = 0
     for order in orders:
         if (order["status"] or "").strip().casefold() != "delivered":
             continue
@@ -204,11 +243,11 @@ def shipment_metrics(orders, *, today, start, carrier_for):
         dated += 1
         month = actual.replace(day=1)
         months[month] += 1
-        earliest = min(earliest, month) if earliest else month
-        requested = order["requested_date"]
-        if not requested or order["requested_asap"] or (order["requested_date_text"] or "").strip():
+        requested = requested_deadline(order, actual)
+        if not requested:
             continue
         eligible += 1
+        estimated_scored += bool(order.get("using_estimate"))
         diff = (actual - requested).days
         on_time += diff <= 0
         if diff > 0:
@@ -228,13 +267,18 @@ def shipment_metrics(orders, *, today, start, carrier_for):
     leaders.sort(key=lambda r: (-r["on_time"] / r["sample"], -r["sample"], r["name"].casefold()))
     volume = []
     peak = max(months.values(), default=0)
-    current = start.replace(day=1) if start else earliest
-    while current and current <= today:
+    if start:
+        current = start.replace(day=1)
+        while current <= today:
+            months.setdefault(current, 0)
+            if current.month == today.month and current.year == today.year:
+                break
+            current = (current.replace(day=28) + timedelta(days=4)).replace(day=1)
+    for current in sorted(months):
         count = months[current]
         volume.append({"label": current.strftime("%b %Y"), "count": count,
                        "width": round(100 * count / peak) if peak else 0})
-        current = (current.replace(day=28) + timedelta(days=4)).replace(day=1)
-    return {"delivered": delivered, "dated": dated, "undated": undated, "eligible": eligible,
+    return {"estimated_scored": estimated_scored, "delivered": delivered, "dated": dated, "undated": undated, "eligible": eligible,
             "on_time": on_time, "on_time_rate": _pct(on_time, eligible), "late": len(days_late),
             "avg_delay": _avg(days_late), "no_requested_date": dated - eligible,
             "unknown_carrier": unknown_carrier, "leaders": leaders, "volume": volume}
@@ -283,3 +327,4 @@ def port_metrics(observations, *, today, start):
                        "over_seven_rate": _pct(row["over_seven"], n)})
     return sorted(result, key=lambda r: (r["avg_movement"] is None,
                                          -(r["avg_movement"] or 0), -r["sample"], r["port"].casefold()))
+
