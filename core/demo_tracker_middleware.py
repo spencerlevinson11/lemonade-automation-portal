@@ -14,6 +14,7 @@ class DemoTrackerIsolationMiddleware:
                 return HttpResponseForbidden('Documents are unavailable in demonstration mode.')
             if path.startswith('/automations/orders/'):
                 if path != '/automations/orders/' and not (
+                    (path == '/automations/orders/analytics/' and request.method in ('GET', 'HEAD')) or
                     path.startswith('/automations/orders/demo/edit/') or
                     path.startswith('/automations/orders/demo/order/') or
                     path == '/automations/orders/demo/action/' or
