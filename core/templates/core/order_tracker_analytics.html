@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order Tracker | Analytics</title>
+  <style>
+    :root {
+      --bg-main:#020617; --bg-card:#0b1120; --text-main:#e5e7eb; --text-muted:#9ca3af;
+      --accent:#facc15; --border-subtle:#253044; --positive:#4ade80; --caution:#fbbf24;
+      --track:rgba(148,163,184,.17);
+    }
+    * {box-sizing:border-box}
+    body {margin:0; padding:26px 20px; font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--text-main); background:radial-gradient(ellipse at 50% 0,rgba(250,204,21,.11),transparent 43%) var(--bg-main)}
+    .wrap {max-width:1450px; margin:0 auto}
+    a {color:var(--accent); text-decoration:none}
+    a:hover {text-decoration:underline}
+    a:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+    .back {font-size:.86rem;display:inline-flex;margin-bottom:18px}
+    header {display:flex;align-items:flex-end; justify-content:space-between; gap:18px;flex-wrap:wrap;margin-bottom:24px}
+    h1 {font-size:clamp(1.65rem,3vw,2.2rem); margin:0 0 6px;letter-spacing:-.035em}
+    h2 {font-size:1.08rem;margin:0 0 6px;letter-spacing:-.012em}
+    p {margin:0;line-height:1.55}
+    .hint {font-size:.82rem;color:var(--text-muted);line-height:1.55}
+    .period {text-align:right}
+    .segments {display:inline-flex; border:1px solid var(--border-subtle); border-radius:10px;padding:3px;background:var(--bg-card);gap:3px;margin-bottom:7px}
+    .segments a {padding:9px 15px;color:var(--text-muted);font-size:.84rem;font-weight:650;border-radius:7px;white-space:nowrap}
+    .segments a[aria-current="true"] {background:var(--accent);color:#152033!important}
+    .segments a:not([aria-current="true"]):hover {background:var(--track);text-decoration:none}
+    .cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:16px}
+    .card {background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:14px;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,.13);min-width:0}
+    .metric-card {padding:19px 22px}
+    .metric-label {color:var(--text-muted);font-size:.85rem;font-weight:600}
+    .metric-value {font-size:clamp(2rem,4vw,2.8rem);font-weight:750;letter-spacing:-.045em;line-height:1.25;margin:11px 0 5px;font-variant-numeric:tabular-nums}
+    .unit {font-size:.9rem;letter-spacing:0;font-weight:550;color:var(--text-muted)}
+    .coverage {border:1px solid var(--border-subtle);border-radius:10px;background:var(--bg-card);padding:12px 16px;margin-bottom:17px}
+    .columns {display:grid;grid-template-columns:minmax(270px,.9fr) minmax(0,1.65fr);gap:16px;align-items:start;margin-bottom:16px}
+    .section-head {display:flex; gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:17px}
+    .section-head .hint {max-width:750px}
+    .volume-list {display:flex;flex-direction:column;gap:13px;max-height:500px;overflow:auto}
+    .bar-row {display:grid;grid-template-columns:88px minmax(0,1fr) 36px;align-items:center;gap:11px;font-size:.81rem;font-variant-numeric:tabular-nums}
+    .bar {height:9px;background:var(--track);border-radius:6px;overflow:hidden}
+    .bar-fill {height:100%;background:var(--accent);border-radius:6px}
+    .bar-number {font-weight:700;text-align:right}
+    .table-wrap {overflow-x:auto}
+    table {border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+    thead th {font-size:.75rem;color:var(--text-muted);font-weight:650;white-space:normal}
+    th,td {padding:12px 9px;text-align:left;border-bottom:1px solid var(--border-subtle);vertical-align:middle}
+    tbody tr:last-child td {border-bottom:0}
+    tbody td {font-size:.86rem}
+    th:first-child,td:first-child {padding-left:0}
+    th:last-child,td:last-child {padding-right:0}
+    .numeric {text-align:right;white-space:nowrap}
+    .rank {color:var(--text-muted);margin-right:6px;font-size:.76rem}
+    .carrier {font-weight:650;min-width:105px}
+    .rate {min-width:108px}
+    .rate .bar {margin-top:5px;height:5px}
+    .rate .bar-fill {background:var(--positive)}
+    .port-name {font-weight:650;min-width:135px}
+    .empty {padding:26px 13px; color:var(--text-muted);text-align:center;border:1px dashed var(--border-subtle);border-radius:9px;font-size:.88rem;line-height:1.55}
+    .footnote {color:var(--text-muted);font-size:.77rem;line-height:1.55;margin-top:13px}
+    .movement {font-weight:700}
+    .ports {margin-bottom:16px}
+    @media(max-width:1050px) {.columns {grid-template-columns:1fr}}
+    @media(max-width:730px) {body {padding:18px 12px}.cards {grid-template-columns:1fr}.period {text-align:left}.card {padding:15px}.metric-card {padding:16px}.metric-value {font-size:2.2rem}.segments a {padding:8px 11px}.table-wrap {margin-right:-5px}.rate {min-width:95px}}
+    @media(prefers-reduced-motion:no-preference) {.segments a {transition:background-color .15s}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="{% url 'order_tracker' %}">← Order Tracker</a>
+  <header>
+    <div>
+      <h1>Shipment analytics</h1>
+      <p class="hint">Delivery performance, carrier reliability and discharge-port ETA changes.</p>
+    </div>
+    <div class="period">
+      <nav class="segments" aria-label="Reporting period">
+        <a href="?period=quarter" {% if period == 'quarter' %}aria-current="true"{% endif %}>Trailing quarter</a>
+        <a href="?period=all" {% if period == 'all' %}aria-current="true"{% endif %}>All time</a>
+      </nav>
+      <div class="hint">{% if start %}{{ start|date:"M j, Y" }} – {{ today|date:"M j, Y" }} · 90 days{% else %}All recorded shipments through {{ today|date:"M j, Y" }}{% endif %}</div>
+    </div>
+  </header>
+
+  {% if demo_mode %}
+    <div class="coverage hint">Demonstration: read-only aggregate metrics from the mirrored shipment data. Temporary demo edits are not included.</div>
+  {% endif %}
+  <section aria-label="Shipment performance">
+    <div class="cards">
+      <article class="card metric-card">
+        <div class="metric-label">Containers delivered</div>
+        <div class="metric-value">{{ shipment.delivered }}</div>
+        <p class="hint">{% if period == 'all' %}{{ shipment.dated }} with confirmed delivery dates{% else %}With confirmed delivery dates in this period{% endif %}</p>
+      </article>
+      <article class="card metric-card">
+        <div class="metric-label">On-time delivery rate</div>
+        <div class="metric-value">{% if shipment.eligible %}{{ shipment.on_time_rate|floatformat:1 }}<span class="unit">%</span>{% else %}—{% endif %}</div>
+        <p class="hint">{{ shipment.on_time }} on time · {{ shipment.eligible }} with exact requested and actual dates</p>
+      </article>
+      <article class="card metric-card">
+        <div class="metric-label">Average delivery delay</div>
+        <div class="metric-value">{% if shipment.late %}{{ shipment.avg_delay|floatformat:1 }} <span class="unit">days</span>{% else %}—{% endif %}</div>
+        <p class="hint">{% if shipment.late %}Across {{ shipment.late }} late deliveries{% elif shipment.eligible %}No late deliveries in the eligible sample{% else %}No comparable deliveries yet{% endif %}</p>
+      </article>
+    </div>
+    <div class="coverage hint">
+      <strong>Data coverage:</strong>
+      {{ shipment.undated }} delivered order{{ shipment.undated|pluralize }} without a confirmed delivery date across all time.
+      {% if period == 'quarter' %}These cannot be assigned to this quarter.{% else %}Included in the all-time delivered total, but not time-based statistics.{% endif %}
+      {{ shipment.no_requested_date }} dated shipment{{ shipment.no_requested_date|pluralize }} in the selected period excluded from on-time calculations because the requested date is missing, ASAP or a text window.
+      {% if not demo_mode %}Enter confirmed delivery dates in the order editor to improve coverage.{% endif %}
+    </div>
+  </section>
+
+  <div class="columns">
+    <section class="card" aria-labelledby="volume-heading">
+      <div class="section-head"><div>
+        <h2 id="volume-heading">Monthly container volume</h2>
+        <p class="hint">Confirmed deliveries by month{% if period == 'quarter' %} within the selected 90 days{% endif %}.</p>
+      </div></div>
+      {% if shipment.dated %}
+        <div class="volume-list">
+          {% for month in shipment.volume %}
+            <div class="bar-row">
+              <div>{{ month.label }}</div>
+              <div class="bar" aria-hidden="true"><div class="bar-fill" style="width:{{ month.width }}%"></div></div>
+              <div class="bar-number">{{ month.count }}</div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty">No confirmed delivery dates in this period.</div>
+      {% endif %}
+    </section>
+
+    <section class="card" aria-labelledby="carrier-heading">
+      <div class="section-head"><div>
+        <h2 id="carrier-heading">Carrier performance leaderboard</h2>
+        <p class="hint">Ranked by percentage of deliveries on or before their requested date, regardless of transit distance.</p>
+      </div></div>
+      {% if shipment.leaders %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Carrier</th><th scope="col">On-time rate</th><th scope="col" class="numeric">Eligible</th><th scope="col" class="numeric">On time</th><th scope="col" class="numeric">Late</th><th scope="col" class="numeric">Avg. late delay</th></tr></thead>
+          <tbody>
+            {% for carrier in shipment.leaders %}
+              <tr>
+                <td class="carrier"><span class="rank">{{ forloop.counter }}.</span>{{ carrier.name }}</td>
+                <td class="rate"><strong>{{ carrier.rate|floatformat:1 }}%</strong><div class="bar" aria-hidden="true"><div class="bar-fill" style="width:{{ carrier.rate|floatformat:'1u' }}%"></div></div></td>
+                <td class="numeric">{{ carrier.sample }}</td><td class="numeric">{{ carrier.on_time }}</td><td class="numeric">{{ carrier.late }}</td>
+                <td class="numeric">{% if carrier.late %}{{ carrier.avg_delay|floatformat:1 }} d{% else %}—{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="footnote">Rankings compare end-to-end delivery outcomes against each shipment's own requested date, not ocean transit times or delays attributable solely to the carrier. Small samples may be less reliable.</p>
+      {% else %}
+        <div class="empty">No deliveries with a carrier, an exact requested date and a confirmed delivery date in this period.</div>
+      {% endif %}
+      {% if shipment.unknown_carrier %}<p class="footnote">{{ shipment.unknown_carrier }} otherwise eligible shipment{{ shipment.unknown_carrier|pluralize }} without a carrier excluded from the ranking.</p>{% endif %}
+    </section>
+  </div>
+
+  <section class="card ports" aria-labelledby="port-heading">
+    <div class="section-head"><div>
+      <h2 id="port-heading">ETA volatility by discharge port</h2>
+      <p class="hint">All reported ocean discharge ports with usable JSONCargo forecasts. Ranked by average cumulative ETA movement, so earlier and later revisions both contribute.</p>
+    </div></div>
+    {% if ports %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Discharge port</th><th scope="col" class="numeric">Observed</th><th scope="col" class="numeric">Comparable</th>
+              <th scope="col" class="numeric">Avg. movement</th><th scope="col" class="numeric">Avg. revisions</th>
+              <th scope="col" class="numeric">Avg. net slippage</th><th scope="col" class="numeric">ETA changed</th><th scope="col" class="numeric">Slipped &gt;7 days</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for port in ports %}
+            <tr>
+              <td class="port-name">{{ port.port }}</td>
+              <td class="numeric">{{ port.observed }}</td><td class="numeric">{{ port.sample }}</td>
+              {% if port.sample %}
+                <td class="numeric movement">{{ port.avg_movement|floatformat:1 }} d</td><td class="numeric">{{ port.avg_revisions|floatformat:1 }}</td>
+                <td class="numeric">{% if port.avg_slippage > 0 %}+{% endif %}{{ port.avg_slippage|floatformat:1 }} d</td>
+                <td class="numeric">{{ port.changed_rate|floatformat:1 }}%</td><td class="numeric">{{ port.over_seven_rate|floatformat:1 }}%</td>
+              {% else %}
+                <td class="numeric" colspan="5">Collecting history</td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty">No port-specific ETA observations in this period. They will accumulate from normal JSONCargo tracking checks when a forecast can be confidently matched to the discharge port.</div>
+    {% endif %}
+    <p class="footnote">
+      <strong>How it works:</strong> Observed = shipments with a port forecast in the period; comparable = at least two observations for the same shipment and port (including the last observation before the quarter when available).
+      Movement sums absolute changes; net slippage compares the latest ETA to the opening ETA. These are forecast changes, not actual arrival delays. Inland destination ETAs are excluded. Previously cleared API history cannot be recovered.
+    </p>
+  </section>
+  <p class="footnote">Archived delivered shipments are included. Analytics reads stored data and consumes no additional JSONCargo tracks.</p>
+</div>
+</body>
+</html>
