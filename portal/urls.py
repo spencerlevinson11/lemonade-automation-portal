@@ -17,6 +17,7 @@ def demo_tracker_reset(request):
 from core.demo_tracker import demo_action, demo_order_detail
 
 from core.generate_new_order import generate_new_order_view
+from core.tracker_analytics_views import order_tracker_analytics_view
 
 urlpatterns = [
     path('automations/generate-new-order/', generate_new_order_view, name='generate_new_order'),
@@ -112,6 +113,7 @@ urlpatterns = [
     path('automations/orders/demo/order/<int:pk>/', demo_order_detail, name='order_tracker_demo_detail'),
     path('automations/orders/demo/reset/', demo_tracker_reset, name='order_tracker_demo_reset'),
     path("automations/orders/", core_views.order_tracker_view, name="order_tracker"),
+    path("automations/orders/analytics/", order_tracker_analytics_view, name="order_tracker_analytics"),
     path("automations/orders/archived/", core_views.order_tracker_archived_view, name="order_tracker_archived"),
     path("automations/orders/archive-all-delivered/", core_views.order_tracker_archive_all_delivered_view, name="order_tracker_archive_all_delivered"),
     path("automations/orders/sync-jsoncargo/", core_views.order_tracker_sync_jsoncargo_view, name="order_tracker_sync_jsoncargo"),
@@ -256,6 +258,10 @@ if hasattr(core_views, "bucket_projections_view") and hasattr(core_views, "bucke
             name="bucket_adjustments_export",
         ),
     ]
+
+
+
+
 
 
 
