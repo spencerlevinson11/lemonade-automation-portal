@@ -9,8 +9,9 @@ from typing import Any, Dict, Optional, Tuple
 from django.db import transaction
 from django.utils import timezone
 
-from core.models import OrderContainer, OrderContainerTrackingUpdate
+from core.models import OrderContainer, OrderContainerTrackingUpdate, OrderContainerPortETAObservation
 from core.services.jsoncargo import fetch_container_tracking, fetch_bill_of_lading_lookup
+from core.services.tracker_analytics import discharge_forecast
 
 
 def _parse_date(val: str | None) -> dt.date | None:
@@ -883,6 +884,25 @@ def _sync_one_container_unlocked(
 
     data: Dict[str, Any] = _jsoncargo_data(tracking)
 
+    # Capture the port-specific forecast on the existing successful API call,
+    # independent of pending updates, approval/rejection, or manual dashboard ETA.
+    # Keep one unchanged observation per day, but retain every actual revision.
+    forecast = discharge_forecast(data)
+    looked_up_reference = str((attempts[-1] if attempts else {}).get("tracking_reference") or "").strip().upper()
+    expected_reference = tracking_reference.upper()
+    reported_reference = str(data.get("container_number") or "").strip().upper()
+    if (forecast and expected_reference and looked_up_reference == expected_reference
+            and (not reported_reference or reported_reference == expected_reference)):
+        port, port_eta = forecast
+        now = timezone.now()
+        last = (OrderContainerPortETAObservation.objects
+                .filter(container=container, port__iexact=port, tracking_reference=expected_reference)
+                .order_by("-observed_at", "-id").first())
+        if not last or last.eta != port_eta or timezone.localdate(last.observed_at) != timezone.localdate(now):
+            OrderContainerPortETAObservation.objects.create(
+                container=container, port=port, tracking_reference=expected_reference, eta=port_eta, observed_at=now
+            )
+
     # Auto-learn shipping line id from JSONCargo when available.
     resp_line_id = str(data.get("shipping_line_id") or "").strip()
     if resp_line_id and not (container.shipping_line_id or "").strip():
@@ -1196,6 +1216,8 @@ def sync_one_container(container: OrderContainer, *, api_key: str) -> Tuple[str,
         if not acquired:
             return "skipped_in_progress", None
     return _sync_one_container_unlocked(container, api_key=api_key)
+
+
 
 
 
