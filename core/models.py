@@ -457,6 +457,8 @@ class OrderContainer(models.Model):
     # Optional destination city text shown alongside ETA (e.g., "Chicago").
     eta_city = models.CharField(max_length=128, blank=True)
     estimated_delivery_date = models.DateField(null=True, blank=True)
+    # Confirmed delivery date; never infer historical actuals from ETA or archive timestamps.
+    actual_delivery_date = models.DateField(null=True, blank=True)
 
     booking_number = models.CharField(max_length=128, blank=True)
     bill_of_lading_number = models.CharField(max_length=128, blank=True)
@@ -510,6 +512,22 @@ class OrderContainer(models.Model):
         return base
 
 
+
+
+class OrderContainerPortETAObservation(models.Model):
+    """Independent history of successful, port-specific JSONCargo forecasts."""
+
+    container = models.ForeignKey(OrderContainer, on_delete=models.CASCADE,
+                                  related_name="port_eta_observations")
+    port = models.CharField(max_length=200)
+    tracking_reference = models.CharField(max_length=32, blank=True, default="")
+    eta = models.DateField()
+    observed_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["observed_at", "id"]
+        indexes = [models.Index(fields=["container", "port", "observed_at"],
+                                name="order_port_eta_history_idx")]
 
 
 class OrderContainerTag(models.Model):
@@ -1088,6 +1106,16 @@ class IndustryRelationshipEdge(models.Model):
 
     def __str__(self) -> str:
         return f"{self.source} {self.label} {self.target}"
+
+
+
+
+
+
+
+
+
+
 
 
 
