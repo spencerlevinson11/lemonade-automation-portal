@@ -134,6 +134,7 @@ class OrderContainerAdmin(admin.ModelAdmin):
         "is_archived",
         "loading_date",
         "estimated_delivery_date",
+        "actual_delivery_date",
         "updated_at",
     )
     list_filter = ("company", "assigned_to", "is_archived")
@@ -220,6 +221,3 @@ class IndustryRelationshipEdgeAdmin(admin.ModelAdmin):
 admin.site.site_header = "Automation Portal Admin"
 admin.site.site_title = "Automation Portal"
 admin.site.index_title = "Control center for your automations"
-
-
-
