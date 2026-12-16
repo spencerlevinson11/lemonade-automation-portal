@@ -424,6 +424,7 @@ class OrderContainerForm(forms.ModelForm):
             "eta",
             "eta_city",
             "estimated_delivery_date",
+            "actual_delivery_date",
             "booking_number",
             "bill_of_lading_number",
             "container_number",
@@ -441,6 +442,7 @@ class OrderContainerForm(forms.ModelForm):
             "etd": forms.DateInput(attrs={"type": "date"}),
             "eta": forms.DateInput(attrs={"type": "date"}),
             "estimated_delivery_date": forms.DateInput(attrs={"type": "date"}),
+            "actual_delivery_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "status": forms.TextInput(attrs={"placeholder": "e.g., booked, on water, customs hold, delivered"}),
             "eta_city": forms.TextInput(attrs={"placeholder": "e.g., Chicago"}),
             "container_number": forms.TextInput(attrs={"placeholder": "e.g., TCNU1825001"}),
@@ -466,6 +468,11 @@ class OrderContainerForm(forms.ModelForm):
         3) Requested date
         """
         cleaned = super().clean()
+        if (cleaned.get("status") or "").strip().casefold() != "delivered":
+            # Reopened orders are no longer completed.
+            cleaned["actual_delivery_date"] = None
+        elif cleaned.get("actual_delivery_date") and cleaned["actual_delivery_date"] > timezone.localdate():
+            self.add_error("actual_delivery_date", "Actual delivery cannot be in the future.")
         asap = bool(cleaned.get("requested_asap"))
         text = (cleaned.get("requested_date_text") or "").strip()
 
@@ -566,8 +573,6 @@ class IndustryRelationshipEdgeForm(forms.ModelForm):
         if source and target and source == target:
             raise forms.ValidationError("Source and target must be different nodes.")
         return cleaned
-
-
 
 
 
