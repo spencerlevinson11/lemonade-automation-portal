@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
@@ -58,28 +59,30 @@ def order_tracker_analytics_view(request):
                 if include_estimates and usable:
                     if not start or estimate >= start:
                         coverage["used"] += 1
-                        if (row["requested_date"] and not row["requested_asap"]
-                                and not row["requested_date_text"].strip()):
-                            coverage["scored"] += 1
                     # Pass a separate calculation row. Never save this value.
-                    row = dict(row, actual_delivery_date=estimate)
+                    row = dict(row, actual_delivery_date=estimate, using_estimate=True)
             yield row
 
     shipment = shipment_metrics(delivery_rows(), today=today, start=start, carrier_for=carrier_for)
-    # Include archived orders and pre-window snapshots to give the first
-    # observed change during the quarter the correct opening baseline.
-    observations = OrderContainerPortETAObservation.objects.filter(container__in=orders).values(
-        "id", "container_id", "port", "tracking_reference", "eta", "observed_at"
-    ).order_by("observed_at", "id")
+    coverage["scored"] = shipment["estimated_scored"]
+    show_ports = getattr(settings, "SHOW_TRACKER_ETA_VOLATILITY", False)
+    ports = []
+    if show_ports:
+        # Include archived orders and pre-window snapshots to give the first
+        # observed change during the quarter the correct opening baseline.
+        observations = OrderContainerPortETAObservation.objects.filter(container__in=orders).values(
+            "id", "container_id", "port", "tracking_reference", "eta", "observed_at"
+        ).order_by("observed_at", "id")
 
-    def dated_observations():
-        for observation in observations.iterator():
-            observation["observed_day"] = timezone.localdate(observation["observed_at"])
-            yield observation
+        def dated_observations():
+            for observation in observations.iterator():
+                observation["observed_day"] = timezone.localdate(observation["observed_at"])
+                yield observation
 
-    ports = port_metrics(dated_observations(), today=today, start=start)
+        ports = port_metrics(dated_observations(), today=today, start=start)
     return render(request, "core/order_tracker_analytics.html", {
         "period": period, "start": start, "today": today, "demo_mode": demo_mode,
-        "shipment": shipment, "ports": ports, "coverage": coverage, "review": review,
+        "shipment": shipment, "show_ports": show_ports, "ports": ports, "coverage": coverage, "review": review,
         "basis": "mixed" if include_estimates else "confirmed",
     })
+
