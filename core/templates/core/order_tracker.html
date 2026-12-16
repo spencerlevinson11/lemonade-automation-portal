@@ -337,6 +337,7 @@
         <p class="muted">{{ company_display }} • Track sea containers by customer + location</p>
       </div>
       <div class="actions">
+        <a class="btn" href="{% url 'order_tracker_analytics' %}">Analytics</a>
         {% if demo_mode %}<a class="btn" href="{% url 'order_tracker_demo_new_full_editor' %}">Open full editor</a><a class="btn" href="{% url 'order_tracker_demo_archived' %}">Archived orders</a>{% endif %}
         {% if not demo_mode %}
         <!-- Keep your existing "full edit page" flow available -->
@@ -614,7 +615,7 @@
       <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap;">
         <div>
           <div style="font-weight:900;">Active Orders</div>
-          <div class="muted tiny">Use “Mark delivered” once an order has arrived — it will move to the Delivered section below. Edit manual ETAs and estimated delivery dates directly here, then save all at once. The Latest JSONCargo ETA column shows the most recent API result, even after you acknowledge an update.</div>
+          <div class="muted tiny">Use “Mark delivered” once an order has arrived and confirm its actual delivery date — it will move to the Delivered section below. Edit manual ETAs and estimated delivery dates directly here, then save all at once. The Latest JSONCargo ETA column shows the most recent API result, even after you acknowledge an update.</div>
         </div>
         <div class="actions">
           <form method="post" action="{% if demo_mode %}{% url 'order_tracker_demo_action' %}{% else %}{% url 'order_tracker_reset_checks' %}{% endif %}" style="display:inline;">
@@ -780,9 +781,10 @@
                   {% csrf_token %}
                   <button class="btn" type="submit" onclick="return confirm('Track only this container with JSONCargo?');">Track</button>
                 </form>
-                <form method="post" action="{% url 'order_container_toggle_delivered' c.id %}" style="display:inline;">
+                <form method="post" action="{% url 'order_container_toggle_delivered' c.id %}" style="display:inline;" onsubmit="var d = prompt('Confirm actual delivery date (YYYY-MM-DD). Leave blank if unknown.', this.elements.actual_delivery_date.dataset.defaultDate); if (d === null) return false; this.elements.actual_delivery_date.value = d.trim(); return true;">
                   {% csrf_token %}
-                  <button class="btn" type="submit" onclick="return confirm('Mark this order as Delivered?');">Mark delivered</button>
+                  <input type="hidden" name="actual_delivery_date" value="" data-default-date="{% now 'Y-m-d' %}">
+                  <button class="btn" type="submit">Mark delivered</button>
                 </form>
                 {% endif %}
               </td>
@@ -900,7 +902,7 @@
                     <span class="muted">—</span>
                   {% endif %}
                 </td>
-                <td>{% if c.estimated_delivery_date %}{{ c.estimated_delivery_date }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                <td>{% if c.estimated_delivery_date %}{{ c.estimated_delivery_date }}{% else %}<span class="muted">—</span>{% endif %}{% if not demo_mode %}<div class="tiny">Actual: {{ c.actual_delivery_date|date:"Y-m-d"|default:"Not recorded" }}</div>{% endif %}</td>
                 <td class="muted" style="font-size:0.85rem;">{{ c.updated_at|date:"Y-m-d" }}</td>
                 <td>
                   {% if demo_mode %}<form method="post" action="{% url 'order_tracker_demo_action' %}">{% csrf_token %}<input type="hidden" name="action" value="delivered"><input type="hidden" name="container_id" value="{{ c.id }}"><button class="btn" type="submit">Reopen (demo)</button></form>
@@ -1327,6 +1329,110 @@
 
 </body>
 </html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
