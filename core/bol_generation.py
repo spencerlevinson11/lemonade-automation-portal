@@ -1,5 +1,9 @@
 # core/bol_generation.py
+import base64
+import re
+from io import BytesIO
 from pathlib import Path
+from .bol_pdf import render_bol
 
 from django.conf import settings
 from django.utils import timezone
@@ -116,7 +120,7 @@ def generate_bol_from_templates():
     return _save_output_workbook(wb)
 
 
-def generate_bol_from_form(form_data: dict):
+def _filled_workbook(form_data: dict):
     """
     NEW BEHAVIOR:
     Accept cleaned_data from BOLForm and write directly to the BOL template.
@@ -154,5 +158,27 @@ def generate_bol_from_form(form_data: dict):
     wb, ws = _load_template_workbook()
     _apply_mapping(values_by_row, ws)
 
-    return _save_output_workbook(wb)
+    if form_data.get("origin") == "rockdale":
+        for start in (13, 52):
+            for offset, line in enumerate(("Berryman", "2000 Moen Ave",
+                                           "Rockdale, IL 60436", "(815) 460-3020")):
+                ws.cell(start + offset, 5).value = line
+    return wb
 
+
+def generate_bol_from_form(form_data):
+    """Return two independent downloads without shared files on the server."""
+    workbook = _filled_workbook(form_data)
+    excel = BytesIO()
+    workbook.save(excel)
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", form_data["consignee_name"])
+    name = " ".join(name.split())[:100].strip(" .") or "Customer"
+    stem = f"{name} - {timezone.localdate().isoformat()}"
+    return [
+        {"name": f"{stem}.{ext}", "label": label,
+         "url": f"data:{mime};base64," + base64.b64encode(content).decode("ascii")}
+        for ext, label, mime, content in (
+            ("xlsx", "Excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", excel.getvalue()),
+            ("pdf", "PDF", "application/pdf", render_bol(workbook.active)),
+        )
+    ]
