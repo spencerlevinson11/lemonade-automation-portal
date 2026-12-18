@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import re
 import datetime as dt
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
@@ -200,7 +201,7 @@ def insert_range_down(access_token: str, ref: DriveItemRef, sheet_name: Optional
         raise GraphError(f"Graph range insert failed ({resp.status_code}): {resp.text}")
 
 
-def set_range_values(access_token: str, ref: DriveItemRef, sheet_name: Optional[str], address: str, values: List[List[Any]]) -> None:
+def set_range_values(access_token: str, ref: DriveItemRef, sheet_name: Optional[str], address: str, values: List[List[Any]], *, master_dates: bool = False) -> None:
     if sheet_name:
         ws_path = f"worksheets('{sheet_name}')"
     else:
@@ -210,6 +211,11 @@ def set_range_values(access_token: str, ref: DriveItemRef, sheet_name: Optional[
         f"{ws_path}/range(address='{address}')"
     )
     payload = {"values": values}
+    if master_dates:
+        payload["numberFormat"] = [
+            ["d-mmm-yy" if i in (0, 42) else None for i in range(len(row))]
+            for row in values
+        ]
     resp = requests.patch(url, headers=_headers(access_token), json=payload, timeout=30)
     if resp.status_code >= 400:
         raise GraphError(f"Graph range PATCH failed ({resp.status_code}): {resp.text}")
@@ -241,6 +247,8 @@ def parse_excel_date(value: Any) -> Optional[dt.date]:
         return value
     if isinstance(value, dt.datetime):
         return value.date()
+    if isinstance(value, (float, int)) and 1 <= value <= 2958465:
+        return dt.date(1899, 12, 30) + dt.timedelta(days=int(value))
     # Graph often returns ISO strings for dates
     if isinstance(value, str):
         s = value.strip()
@@ -272,3 +280,4 @@ def find_insert_row_for_nld(
         if d and d > new_nld:
             return start_row + idx
     return start_row + len(existing_dates)
+
