@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import calendar
+from pathlib import Path
+from copy import copy
 import datetime as dt
 import re
 from dataclasses import dataclass
@@ -7,7 +10,7 @@ from io import BytesIO
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import openpyxl
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import PatternFill
 
 
 @dataclass(frozen=True)
@@ -26,42 +29,8 @@ class MasterRow:
 
 
 # Master sheet columns (1-indexed) based on your example
-MASTER_HEADERS: List[Tuple[int, Optional[str]]] = [
-    (1, "NLD"),
-    (2, "Week #"),
-    (3, "Departure Date"),
-    (4, None),  # Customer PO# (no header in your example)
-    (5, "RPC#"),
-    (6, "City"),
-    (7, "Customer"),
-    (8, None),  # MIX (no header in your example)
-    (9, "CLASSIC HQ"),
-    (10, "CLASSIC"),
-    (11, "NextGen HQ"),
-    (12, "NextGen N2"),
-    (13, "5-liter round"),
-    (14, "5-liter Vase"),
-    (15, "7-liter Vase"),
-    (16, "7-liter Vase HQ"),
-    (17, "10 Conical"),
-    (18, "10 Conical NG"),
-    (19, "13 Conical"),
-    (20, None),
-    (21, "8 liter round NG"),
-    (22, "13 NextGen"),
-    (23, "3 liter round"),
-    (24, "MAXIMA"),
-    (25, "8 liter wide NIR grey"),
-    (26, "10 liter wide NIR grey"),
-    (27, "SUB"),
-    (28, "HOLD"),
-    (29, "Bucket Type"),
-    (30, "Due By"),
-    (31, "Due week"),
-    (32, "Average Transit "),
-    (33, None),
-]
 
+LAYOUT = Path(__file__).resolve().parents[2] / "rpc_templates" / "master_layout.xlsx"
 
 BUCKETTYPE_TO_COLUMN: Dict[str, int] = {
     # Classic
@@ -71,39 +40,48 @@ BUCKETTYPE_TO_COLUMN: Dict[str, int] = {
     "Next Gen 10ltr": 12,
     "Next Gen 10ltr HQ": 11,
     "NG High Quality": 11,
+    "4 ltr vase": 14,
+    "10ltr Wide Classic +": 9,
     # Shapes
     "5ltr Round": 13,
-    "5ltr Vase": 14,
-    "5 ltr Vase": 14,
-    "5 liter vase": 14,
-    "7 ltr vase": 15,
-    "7ltr Vase": 15,
-    "7-ltr Vase": 15,
-    "7 ltr vase HQ": 16,
-    "7-ltr Vase HQ": 16,
-    "10ltr Conical": 17,
-    "10ltr Conical NG": 18,
-    "13ltr Conical": 19,
-    # NOTE: In your master sheet, the blank header column between
-    # "13 Conical" and "8 liter round NG" is the standard 8 liter round.
-    "8 liter round": 20,
-    "8 ltr round": 20,
-    "8ltr round": 20,
-    "8 ltr round NG": 21,
-    "8 liter round NG": 21,
-    "13ltr NG": 22,
-    "13ltr NextGen": 22,
-    "3 liter round": 23,
+    "5ltr Vase": 15,
+    "5 ltr Vase": 15,
+    "5 liter vase": 15,
+    "7 ltr vase": 16,
+    "7ltr Vase": 16,
+    "7-ltr Vase": 16,
+    "7 ltr vase HQ": 17,
+    "7-ltr Vase HQ": 17,
+    "10ltr Conical": 18,
+    "10ltr Conical NG": 19,
+    "13ltr Conical": 20,
+    "8 liter round": 21,
+    "8 ltr round": 21,
+    "8ltr round": 21,
+    "8 ltr round NG": 22,
+    "8 liter round NG": 22,
+    "13ltr NG": 23,
+    "13ltr NextGen": 23,
+    "3 liter round": 24,
     # Maxima
-    "Maxima Buckets": 24,
-    "Maxima Lids": 24,
-    "Maxima Sets": 24,
-    # Other
-    "Amalia Buckets": 27,
-
+    "Maxima Buckets": 25,
+    "Maxima Lids": 25,
+    "Maxima Sets": 25,
+    "Maxima Black Buckets": 28,
+    "Maxima Black Lids": 29,
+    "Maxima White Buckets": 30,
+    "Maxima White Lids": 31,
+    "Amalia Black Buckets": 32,
+    "Amalia Black Lids": 33,
+    "Amalia White Buckets": 34,
+    "Amalia White Lids": 35,
+    "Maxima Color Buckets": 36,
+    "Maxima Color Lids": 37,
+    "Amalia Color Buckets": 38,
+    "Amalia Color Lids": 39,
     # NIR Grey wide
-    "8 liter wide NIR grey": 25,
-    "10 liter wide NIR grey": 26,
+    "8 liter wide NIR grey": 26,
+    "10 liter wide NIR grey": 27,
 }
 
 
@@ -115,6 +93,9 @@ BUCKETTYPE_COLOR_RGB: Dict[str, str] = {
     "Next Gen 10ltr HQ": "FFF4B084",
     "5ltr Round": "FFFF33CC",
     "5ltr Vase": "FFD0CECE",
+    "4 ltr vase": "FFF1F3A1",
+    "10 liter wide NIR grey": "FFBFBFBF",
+    "8 liter wide NIR grey": "FFA9D08E",
     "7 ltr vase HQ": "FF00B050",
     "10ltr Conical": "FFFFF2CC",
     "10ltr Conical NG": "FF9999FF",
@@ -137,40 +118,10 @@ NLD_CELL_RGB = "FFE2EFDA"      # light green used on NLD date cells
 RPCNUM_CELL_RGB = "FFC6E0B4"   # light green used on RPC# cells
 
 
-def _apply_cell_fill(cell, rgb: str) -> None:
-    """Apply a solid fill + black font."""
-    if not rgb:
-        return
-    cell.fill = PatternFill(patternType="solid", fgColor=rgb)
-    # Keep any existing font attributes (bold, size, etc.) and just force black.
-    cell.font = Font(
-        name=cell.font.name,
-        sz=cell.font.sz,
-        b=cell.font.b,
-        i=cell.font.i,
-        u=cell.font.u,
-        strike=cell.font.strike,
-        color="FF000000",
-    )
-
-
-def _apply_bucket_type_style(cell) -> None:
-    """Apply the bucket-type color + readable font (matches your example master file)."""
-    if not cell.value:
-        return
-    rgb = BUCKETTYPE_COLOR_RGB.get(str(cell.value).strip())
-    if not rgb or rgb == "00000000":
-        return
-    cell.fill = PatternFill(patternType="solid", fgColor=rgb)
-    cell.font = Font(
-        name=cell.font.name,
-        sz=cell.font.sz,
-        b=cell.font.b,
-        i=cell.font.i,
-        u=cell.font.u,
-        strike=cell.font.strike,
-        color="FF000000",
-    )
+def bucket_color(label):
+    if label.startswith(("Maxima ", "Amalia ")):
+        return "FFFF9999"
+    return BUCKETTYPE_COLOR_RGB.get(label)
 
 
 def _safe_int(x) -> Optional[int]:
@@ -196,51 +147,81 @@ def _parse_first_int(text: str) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
-def _parse_month_day(text: str, year: int) -> Optional[dt.date]:
-    """Parse strings like 'NLD November 10 - week 46 or asap' or 'Delivery December 22 - week 52'."""
-    if not text:
+def _date_parts(value):
+    """Return (year or None, month, day). Never read a week number as a year."""
+    if isinstance(value, dt.date):
+        return value.year, value.month, value.day
+    text = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", str(value), flags=re.I)
+    text = re.split(r"\b(?:week|wk)\b", text, flags=re.I)[0]
+    match = re.search(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b", text)
+    if match:
+        return tuple(map(int, match.groups()))
+    match = re.search(r"\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}|\d{2}))?\b", text)
+    if match:
+        month, day, year = match.groups()
+    else:
+        month_pat = r"(?P<month>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+        day_pat = r"(?P<day>\d{1,2})"
+        sep = r"[\s-]+"
+        suffix = r"\b(?:[,\s-]+(?P<year>\d{4}|\d{2})\b)?"
+        for pattern in (day_pat + sep + month_pat, month_pat + sep + day_pat):
+            match = re.search(r"\b" + pattern + suffix, text, re.I)
+            if match:
+                break
+        else:
+            return None
+        day, year = match.group("day", "year")
+        month = dt.datetime.strptime(match["month"].title(), "%b").month
+    return (int(year) + (2000 if len(year) == 2 else 0) if year else None,
+            int(month), int(day))
+
+
+def _resolve(parts, anchor, backwards=False):
+    if not parts:
         return None
-    s = str(text)
-    m = re.search(
-        r"\b(January|February|March|April|May|June|July|August|September|October|November|December)\b\s+(\d{1,2})",
-        s,
-        flags=re.IGNORECASE,
-    )
-    if not m:
-        return None
-    month_name = m.group(1).lower()
-    day = int(m.group(2))
-    month_map = {
-        "january": 1,
-        "february": 2,
-        "march": 3,
-        "april": 4,
-        "may": 5,
-        "june": 6,
-        "july": 7,
-        "august": 8,
-        "september": 9,
-        "october": 10,
-        "november": 11,
-        "december": 12,
-    }
-    month = month_map.get(month_name)
-    if not month:
-        return None
+    year, month, day = parts
+    if year is None:
+        year = anchor.year
+        if backwards and (month, day) > (anchor.month, anchor.day):
+            year -= 1
+        elif not backwards and (month, day) < (anchor.month, anchor.day):
+            year += 1
     return dt.date(year, month, day)
+
+
+def rpc_dates(ws):
+    order = _date_parts(ws["A6"].value)
+    anchor = dt.date(*order) if order and order[0] else None
+    fields = {}
+    for row in ws.iter_rows(min_col=4, max_col=7, values_only=True):
+        label = str(row[0] or "").strip()
+        match = re.search(r"^(nld)\b|\b(delivery)\b", label, re.I)
+        if not match:
+            continue
+        key = match[0].lower()
+        parts = _date_parts(label)
+        if not parts and label.rstrip(":").lower() == key:
+            parts = next((p for v in row[1:] if (p := _date_parts(v))), None)
+        if parts:
+            fields.setdefault(key, parts)
+    for key, coordinate in (("nld", "D25"), ("delivery", "D27")):
+        value = ws[coordinate].value
+        if isinstance(value, dt.date):
+            fields.setdefault(key, _date_parts(value))
+    nld, due = fields.get("nld"), fields.get("delivery")
+    if due and due[0] and nld and not nld[0]:
+        delivery = dt.date(*due)
+        return _resolve(nld, delivery, backwards=True), delivery
+    # Without an order date, use the current year only for undated legacy RPCs.
+    anchor = anchor or dt.date(dt.date.today().year, 1, 1)
+    pickup = _resolve(nld, anchor)
+    return pickup, _resolve(due, pickup or anchor)
 
 
 def _to_week(d: Optional[dt.date]) -> Optional[int]:
     if not d:
         return None
     return int(d.isocalendar().week)
-
-
-def _align_to_friday(d: dt.date) -> dt.date:
-    """Your example uses the prior Friday as NLD when the sheet says a Monday date."""
-    # Monday=0 ... Sunday=6, Friday=4
-    delta = (d.weekday() - 4) % 7
-    return d - dt.timedelta(days=delta)
 
 
 # Transit-time lookup (Average Days, Fastest Delivery)
@@ -315,33 +296,37 @@ def infer_master_bucket_type(rpc_bucket_type: str) -> str:
     # "#" in your RPC sheet denotes HQ
     is_hq = ("#" in raw) or ("hq" in low)
 
-    # Maxima
-    if "maxima" in low:
-        if "lid" in low:
-            return "Maxima Lids"
+    if "maxima" in low or "amalia" in low:
+        brand = "Maxima" if "maxima" in low else "Amalia"
+        item = "Lids" if "lid" in low or "deksel" in low else "Buckets"
         if "set" in low:
-            return "Maxima Sets"
-        return "Maxima Buckets"
-
-    # Amalia
-    if "amalia" in low:
-        return "Amalia Buckets"
+            return brand + " Sets"
+        if "black" in low or "zwart" in low:
+            color = "Black"
+        elif "white" in low or re.search(r"\bwit\b", low):
+            color = "White"
+        elif re.search(r"\b(colou?r\w*|green|blue|pink|red|yellow|purple|orange|grey|gray|groen|blauw)\b", low):
+            color = "Color"
+        else:
+            return f"{brand} {item}"
+        return f"{brand} {color} {item}"
 
     # NIR wide grey
-    if "nir" in low and "wide" in low and "grey" in low:
-        if "8" in low:
+    if "nir" in low and "wide" in low:
+        if re.search(r"\b8(?!\d)", low):
             return "8 liter wide NIR grey"
         if "10" in low:
             return "10 liter wide NIR grey"
 
+    low = low.replace("nextgen", "next gen")
+    if "10" in low and "conical" in low and ("next gen" in low or "ng" in low):
+        return "10ltr Conical NG"
     # Next Gen 10
     if "next gen" in low or re.search(r"\bng\b", low):
         if "10" in low:
             return "Next Gen 10ltr HQ" if is_hq else "Next Gen 10ltr"
         if "13" in low:
             return "13ltr NG"
-        if "conical" in low and "10" in low:
-            return "10ltr Conical NG"
 
     # Conical
     if "conical" in low:
@@ -351,19 +336,23 @@ def infer_master_bucket_type(rpc_bucket_type: str) -> str:
 
     # Vase
     if "vase" in low:
-        if "7" in low:
+        if re.search(r"\b4(?=\s*[- ]?l)", low):
+            return "4 ltr vase"
+        if re.search(r"\b7(?!\d)", low):
             return "7 ltr vase HQ" if is_hq else "7 ltr vase"
         return "5ltr Vase"
 
     # Round
     if "round" in low:
-        if "8" in low:
+        if re.search(r"\b8(?!\d)", low):
             return "8 ltr round NG" if ("ng" in low or "next gen" in low) else "8 liter round"
-        if "3" in low:
+        if re.search(r"\b3(?!\d)", low):
             return "3 liter round"
         return "5ltr Round"
 
     # Classic wide 10
+    if "+" in low and ("classic" in low or "n6" in low):
+        return "10ltr Wide Classic +"
     if "classic" in low:
         return "High Quality Classic" if is_hq else "10ltr Wide Classic"
 
@@ -385,42 +374,10 @@ def parse_rpc_order_xlsx(file_bytes: bytes) -> Tuple[Dict[str, object], List[Mas
     for r in range(1, 15):
         v = ws.cell(r, 1).value
         if isinstance(v, str) and "po" in v.lower() and "#" in v:
-            customer_po = str(_parse_first_int(v) or "") or None
+            customer_po = v.split("#", 1)[1].strip() or None
             break
 
-    # Order date year (used to interpret NLD/Delivery month/day lines)
-    year = dt.date.today().year
-    for r in range(1, 12):
-        v = ws.cell(r, 1).value
-        if isinstance(v, dt.datetime):
-            year = v.date().year
-            break
-        if isinstance(v, dt.date):
-            year = v.year
-            break
-        if isinstance(v, str):
-            # e.g. Thursday, September 04, 2025
-            m = re.search(r"\b(20\d{2})\b", v)
-            if m:
-                year = int(m.group(1))
-                break
-
-    # NLD and Delivery rows (usually around rows 20-22 in your template)
-    nld_date = None
-    due_by = None
-    for r in range(1, ws.max_row + 1):
-        v = ws.cell(r, 4).value
-        if not isinstance(v, str):
-            continue
-        low = v.lower()
-        if low.startswith("nld"):
-            nld_date = _parse_month_day(v, year)
-        if low.startswith("delivery"):
-            due_by = _parse_month_day(v, year)
-        if nld_date and due_by:
-            break
-
-    # IMPORTANT: Keep NLD exactly as shown on the RPC order (no realignment).
+    nld_date, due_by = rpc_dates(ws)
 
     nld_week = _to_week(nld_date)
     due_week = _to_week(due_by)
@@ -429,7 +386,7 @@ def parse_rpc_order_xlsx(file_bytes: bytes) -> Tuple[Dict[str, object], List[Mas
     customer_name = None
     for r in range(1, ws.max_row + 1):
         v = ws.cell(r, 4).value
-        if isinstance(v, str) and v.strip() and v.strip().lower() not in {"nld", "delivery"}:
+        if isinstance(v, str) and v.strip() and not re.search(r"\b(nld|delivery)\b", v, re.I):
             # heuristic: customer line is a standalone name, followed by address rows
             if r >= 20 and r <= 40 and ws.cell(r + 1, 4).value and ws.cell(r + 2, 4).value:
                 customer_name = v.strip()
@@ -440,9 +397,12 @@ def parse_rpc_order_xlsx(file_bytes: bytes) -> Tuple[Dict[str, object], List[Mas
     m = re.search(r"#\d+\s+(.+)$", title)
     if m:
         city = m.group(1).strip()
-    if not city and isinstance(ws.cell(27, 4).value, str):
-        # 'Miami, FL 33122' -> Miami
-        city = ws.cell(27, 4).value.split(",")[0].strip()
+    if not city:
+        for line in (32, 27):
+            address = ws.cell(line, 4).value
+            if isinstance(address, str) and "," in address and "delivery" not in address.lower():
+                city = address.split(",")[0].strip()
+                break
 
     # Find line-item header row
     header_row = None
@@ -480,6 +440,10 @@ def parse_rpc_order_xlsx(file_bytes: bytes) -> Tuple[Dict[str, object], List[Mas
             continue
 
         bucket_type = infer_master_bucket_type(str(soort))
+        if bucket_type in {"Maxima Buckets", "Maxima Lids", "Amalia Buckets", "Amalia Lids"}:
+            color = ws.cell(r, 5).value
+            if isinstance(color, str) and color.strip():
+                bucket_type = infer_master_bucket_type(f"{soort} {color}")
         qty = _safe_int(total) or 0
         if qty <= 0:
             continue
@@ -519,90 +483,88 @@ def parse_rpc_order_xlsx(file_bytes: bytes) -> Tuple[Dict[str, object], List[Mas
     return meta, rows
 
 
+def master_values(row):
+    values = [None] * 46
+    po = row.customer_po
+    if po and str(po).isdigit() and not str(po).startswith("0") and len(str(po)) < 16:
+        po = int(po)
+    values[:8] = [row.nld_date, row.nld_week, None, po, row.rpc_number,
+                  row.city, row.customer_name, row.mix_flag]
+    col = BUCKETTYPE_TO_COLUMN.get(row.bucket_type)
+    if col:
+        values[col - 1] = row.quantity
+    values[40:] = [row.quantity, row.bucket_type, row.due_by, row.due_week,
+                   *get_transit_times(row.city)]
+    return values
+
+
+def insertion_row(first, labels, dates, pickup):
+    """Keep new rows within the matching month when the sheet has section bars."""
+    sections = {}
+    for offset, label in enumerate(labels):
+        parts = str(label or "").strip().lower().split()
+        if len(parts) not in (1, 2):
+            continue
+        for m in range(1, 13):
+            if parts[0] == calendar.month_name[m].lower():
+                if len(parts) == 1 or parts[1].isdigit():
+                    sections[offset] = (m, int(parts[1]) if len(parts) == 2 else None)
+                break
+    start, stop = 0, len(dates)
+    if sections:
+        matches = []
+        for pos, (month, year) in sections.items():
+            end = next((i for i in sections if i > pos), len(dates))
+            years = {d.year for d in dates[pos+1:end] if d and d.month == month}
+            if month == pickup.month and (year == pickup.year or
+                    (year is None and (not years or pickup.year in years))):
+                matches.append((pos + 1, end))
+        if len(matches) != 1:
+            raise ValueError("Cannot identify a unique NLD month section. Review the download.")
+        start, stop = matches[0]
+    for i in range(start, stop):
+        if dates[i] and dates[i] > pickup:
+            return first + i
+        if sections and str(labels[i]).strip().upper().startswith("PROJECTION"):
+            return first + i
+    return first + stop
+
+
+def graph_values(row):
+    values = master_values(row)
+    for i in (0, 42):
+        if values[i]:
+            values[i] = (values[i] - dt.date(1899, 12, 30)).days
+    return values
+
+
 def build_master_format_workbook(rows: Iterable[MasterRow]) -> bytes:
-    """Create an .xlsx that matches your master-sheet row layout (headers at row 3, data starts at row 4)."""
-    wb = openpyxl.Workbook()
+    wb = openpyxl.load_workbook(LAYOUT)
     ws = wb.active
-    ws.title = "Master Format"
-
-    # Column widths matter because Excel will show dates as "#####" if the column is too narrow.
-    # These match your example "what the cells should look like" workbook.
-    ws.column_dimensions["A"].width = 25.28515625   # NLD
-    # Due By is column AD after adding the two NIR-wide bucket columns (Y & Z)
-    ws.column_dimensions["AD"].width = 26.28515625  # Due By
-
-    # leave rows 1-2 blank to match your example
-    for col_idx, header in MASTER_HEADERS:
-        if header is not None:
-            ws.cell(3, col_idx).value = header
-
-    # write data
-    start_row = 4
-    for i, r in enumerate(rows):
-        rr = start_row + i
-
-        # --- NLD / Week ---
-        if r.nld_date:
-            nld_cell = ws.cell(rr, 1)
-            nld_cell.value = dt.datetime.combine(r.nld_date, dt.time.min)
-            nld_cell.number_format = "d-mmm-yyyy"
-            nld_cell.alignment = Alignment(horizontal="left")
-            nld_cell.font = Font(bold=True)
-            _apply_cell_fill(nld_cell, NLD_CELL_RGB)
-        week_cell = ws.cell(rr, 2)
-        week_cell.value = r.nld_week
-        week_cell.alignment = Alignment(horizontal="left")
-
-        # Customer PO (col D) is centered in your master format
-        po_cell = ws.cell(rr, 4)
-        po_cell.value = _safe_int(r.customer_po) if r.customer_po else r.customer_po
-        po_cell.alignment = Alignment(horizontal="center")
-        rpc_cell = ws.cell(rr, 5)
-        rpc_cell.value = r.rpc_number
-        rpc_cell.alignment = Alignment(horizontal="center")
-        _apply_cell_fill(rpc_cell, RPCNUM_CELL_RGB)
-        ws.cell(rr, 6).value = r.city
-        ws.cell(rr, 7).value = r.customer_name
-
-        # "MIX" flag (col 8) is only present when the RPC includes multiple bucket types.
-        if r.mix_flag:
-            mix_cell = ws.cell(rr, 8)
-            mix_cell.value = r.mix_flag
-            mix_cell.alignment = Alignment(horizontal="center")
-            mix_cell.font = Font(bold=True)
-
-        # bucket quantity into the mapped column
-        qty_col = BUCKETTYPE_TO_COLUMN.get(r.bucket_type)
-        if qty_col:
-            qty_cell = ws.cell(rr, qty_col)
-            qty_cell.value = r.quantity
-            qty_cell.alignment = Alignment(horizontal="right")
-
-        # HOLD mirrors the quantity (column AB in your master sheet)
-        hold_cell = ws.cell(rr, 28)
-        hold_cell.value = r.quantity
-        hold_cell.alignment = Alignment(horizontal="right")
-        bt_cell = ws.cell(rr, 29)
-        bt_cell.value = r.bucket_type
-        bt_cell.alignment = Alignment(horizontal="right")
-        # Per your note: do NOT color-code the Bucket Type column.
-        if r.due_by:
-            due_cell = ws.cell(rr, 30)
-            due_cell.value = dt.datetime.combine(r.due_by, dt.time.min)
-            due_cell.number_format = "d-mmm-yyyy"
-            due_cell.alignment = Alignment(horizontal="right")
-        due_week_cell = ws.cell(rr, 31)
-        due_week_cell.value = r.due_week
-        due_week_cell.alignment = Alignment(horizontal="right")
-
-        # Transit times
-        avg_days, fastest_days = get_transit_times(r.city)
-        ws.cell(rr, 32).value = avg_days
-        ws.cell(rr, 33).value = fastest_days
-
+    styles = [cell._style for cell in ws[3]]
+    last_month = None
+    index = 1
+    for row in rows:
+        month = row.nld_date.strftime("%B %Y") if row.nld_date else "No NLD"
+        if month != last_month:
+            index += 1
+            for col in range(1, 47):
+                cell = ws.cell(index, col)
+                cell._style = ws.cell(2, col)._style
+                cell.value = month
+            last_month = month
+        index += 1
+        for col, value in enumerate(master_values(row), 1):
+            cell = ws.cell(index, col)
+            cell._style = styles[col - 1]
+            cell.value = value
+            if isinstance(value, str):
+                cell.data_type = "s"
+        color = bucket_color(row.bucket_type)
+        if color:
+            cell = ws.cell(index, 42)
+            cell._style = copy(cell._style)
+            cell.fill = PatternFill("solid", fgColor=color)
     out = BytesIO()
     wb.save(out)
     return out.getvalue()
-
-
-
