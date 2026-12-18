@@ -47,6 +47,14 @@ class MultipleFileField(forms.FileField):
 
 
 class BOLForm(forms.Form):
+    origin = forms.ChoiceField(
+        label="Pickup origin", initial="bensenville", required=False,
+        choices=[
+            ("bensenville", "Bensenville, IL — 618 Supreme Drive"),
+            ("rockdale", "Rockdale, IL — Berryman, 2000 Moen Ave"),
+        ],
+    )
+
     # These labels mirror your "BOL INFORMATION SHEET" rows
 
     # Row 1
@@ -583,6 +591,8 @@ class IndustryRelationshipEdgeForm(forms.ModelForm):
         if source and target and source == target:
             raise forms.ValidationError("Source and target must be different nodes.")
         return cleaned
+
+
 
 
 
