@@ -90,7 +90,6 @@ from .services.rpc_master_formatter import parse_rpc_order_xlsx, build_master_fo
 from .services.ms_graph_excel import (
     GraphError,
     exchange_code_for_token,
-    find_insert_row_for_nld,
     get_access_token_for_user,
     get_authorization_url,
     get_range_values,
@@ -102,7 +101,7 @@ from .services.ms_graph_excel import (
     set_range_values,
     store_token_for_user,
 )
-from .services.bucket_color_map import get_bucket_type_argb
+from .services.rpc_master_formatter import graph_values, bucket_color, BUCKETTYPE_TO_COLUMN, insertion_row
 import datetime as dt
 
 from dateutil.relativedelta import relativedelta
@@ -1499,7 +1498,15 @@ def rpc_master_formatter_view(request):
             first_meta = None
             for f in upload_files:
                 file_bytes = f.read()
-                meta, rows = parse_rpc_order_xlsx(file_bytes)
+                try:
+                    meta, rows = parse_rpc_order_xlsx(file_bytes)
+                except ValueError as exc:
+                    form.add_error(None, f"{f.name}: {exc}")
+                    messages.error(request, f"Check the RPC data in {f.name}: {exc}")
+                    return render(request, "core/rpc_master_formatter.html", {
+                        "automation_name": "RPC → Master Formatter", "form": form,
+                        "ms_connected": ms_connected, "ms_connect_url": ms_connect_url,
+                    })
                 if first_meta is None:
                     first_meta = meta
                 if rows:
@@ -1543,51 +1550,39 @@ def rpc_master_formatter_view(request):
                         addr = (used.get("address") or "")
                         m = re.search(r":\D*(\d+)$", addr)
                         row_count = int(m.group(1)) if m else 0
-                    start_row = 4
-                    last_row = max(int(row_count or 0), start_row - 1)
-                    existing_dates = []
-                    if last_row >= start_row:
-                        col_vals = get_range_values(access_token, ref, sheet_name, f"A{start_row}:A{last_row}")
-                        for row in col_vals:
-                            v = row[0] if row else None
-                            existing_dates.append(parse_excel_date(v))
+                    headers = get_range_values(access_token, ref, sheet_name, "A1:AT3")
+                    header_row = next((n for n, cells in enumerate(headers, 1)
+                                       if len(cells) >= 46 and all(
+                                           str(cells[i]).strip().lower() == label
+                                           for i, label in [(0, "nld"), (13, "4-liter vase"),
+                                                            (40, "hold"), (41, "bucket type"),
+                                                            (42, "due by"), (45, "fastest transit")])), None)
+                    if not header_row:
+                        raise GraphError("Expected the updated A–AT master layout. No rows inserted.")
+                    if any(row.bucket_type not in BUCKETTYPE_TO_COLUMN for row in all_rows):
+                        raise GraphError("Unmapped product. Review the download before inserting.")
                     new_nld = all_rows[0].nld_date
                     if not new_nld:
                         raise GraphError("RPC sheet is missing an NLD date")
-                    insert_row = find_insert_row_for_nld(existing_dates, new_nld, start_row)
-                    # Insert N blank rows (shift down)
-                    for _ in range(len(all_rows)):
-                        insert_range_down(access_token, ref, sheet_name, f"A{insert_row}:AE{insert_row}")
-                    # Write values + formatting
-                    for idx, mr in enumerate(all_rows):
-                        rno = insert_row + idx
-                        values = [None] * 31
-                        values[0] = mr.nld_date.isoformat() if mr.nld_date else None
-                        values[1] = mr.nld_week
-                        values[3] = int(mr.customer_po) if mr.customer_po and str(mr.customer_po).isdigit() else mr.customer_po
-                        values[4] = mr.rpc_number
-                        values[5] = mr.city
-                        values[6] = mr.customer_name
-                        values[7] = mr.mix_flag
-                        # quantity into the correct bucket column if known
-                        from .services.rpc_master_formatter import BUCKETTYPE_TO_COLUMN, get_transit_times
-                        qty_col = BUCKETTYPE_TO_COLUMN.get(mr.bucket_type)
-                        if qty_col:
-                            values[qty_col - 1] = mr.quantity
-                        values[25] = mr.quantity
-                        values[26] = mr.bucket_type
-                        values[27] = mr.due_by.isoformat() if mr.due_by else None
-                        values[28] = mr.due_week
-                        avg_days, fast_days = get_transit_times(mr.city)
-                        values[29] = avg_days
-                        values[30] = fast_days
-                        set_range_values(access_token, ref, sheet_name, f"A{rno}:AE{rno}", [values])
-                        # light green fills for NLD date + RPC number
-                        set_range_fill(access_token, ref, sheet_name, f"A{rno}:A{rno}", "FFE2EFDA")
-                        set_range_fill(access_token, ref, sheet_name, f"E{rno}:E{rno}", "FFC6E0B4")
-                        bt_fill = get_bucket_type_argb(mr.bucket_type)
-                        if bt_fill:
-                            set_range_fill(access_token, ref, sheet_name, f"AA{rno}:AA{rno}", bt_fill)
+                    start_row = header_row + 1
+                    last_row = int(used.get("rowIndex") or 0) + int(row_count or 0)
+                    labels = []
+                    if last_row >= start_row:
+                        existing = get_range_values(access_token, ref, sheet_name, f"A{start_row}:A{last_row}")
+                        labels = [row[0] if row else None for row in existing]
+                    insert_row = insertion_row(start_row, labels, [parse_excel_date(v) for v in labels], new_nld)
+                    # Shift all used columns together, including notes beyond AT.
+                    from openpyxl.utils import get_column_letter
+                    width = int(used.get("columnIndex") or 0) + int(used.get("columnCount") or 0)
+                    end_col = get_column_letter(max(width, 46))
+                    end_row = insert_row + len(all_rows) - 1
+                    insert_range_down(access_token, ref, sheet_name, f"A{insert_row}:{end_col}{end_row}")
+                    set_range_values(access_token, ref, sheet_name, f"A{insert_row}:AT{end_row}",
+                                     [graph_values(row) for row in all_rows], master_dates=True)
+                    for rno, mr in enumerate(all_rows, insert_row):
+                        for col, color in (("A", "FFE2EFDA"), ("E", "FFC6E0B4"),
+                                           ("AP", bucket_color(mr.bucket_type) or "FFFFFFFF")):
+                            set_range_fill(access_token, ref, sheet_name, f"{col}{rno}:{col}{rno}", color)
                     messages.success(request, f"Inserted {len(all_rows)} row(s) into your OneDrive master workbook.")
                 except Exception as e:
                     messages.error(request, f"Could not insert into OneDrive master: {e}")
@@ -7180,8 +7175,6 @@ def schedule_activity_toggle_done_view(request, pk):
     if back_d:
         return redirect(f"/automations/schedule/?d={back_d}&view={back_view}")
     return redirect("schedule_dashboard")
-
-
 
 
 
