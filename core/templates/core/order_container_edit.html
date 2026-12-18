@@ -1,6 +1,4 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
+
   <meta charset="utf-8">
   <title>{{ automation_name }}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -426,7 +424,7 @@
             <label for="{{ form.actual_delivery_date.id_for_label }}">Actual delivery date</label>
             {{ form.actual_delivery_date }}
             {{ form.actual_delivery_date.errors }}
-            <div class="muted tiny">Confirmed delivery only. Used for Analytics when status is Delivered. Leave blank if unknown.</div>
+            <div class="muted tiny">Saving an actual date marks this order Delivered. Leave it blank if delivery is unconfirmed. The estimated date stays separate.</div>
           </div>
           {% endif %}
         </div>
@@ -871,6 +869,8 @@
   </div>
 </body>
 </html>
+
+
 
 
 
