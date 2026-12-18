@@ -3390,18 +3390,18 @@ def run_automation(request, pk):
     if request.method == "POST":
         form = BOLForm(request.POST)
         if form.is_valid():
-            output_path = generate_bol_from_form(form.cleaned_data)
+            downloads = generate_bol_from_form(form.cleaned_data)
 
             automation.last_run_at = timezone.now()
             automation.save(update_fields=["last_run_at"])
 
             messages.success(request, f"Generated BOL for {automation.company.name}")
 
-            return FileResponse(
-                open(output_path, "rb"),
-                as_attachment=True,
-                filename=output_path.name,
-            )
+            response = render(request, "core/run_bol.html", {
+                "automation": automation, "form": form, "downloads": downloads,
+            })
+            response["Cache-Control"] = "private, no-store"
+            return response
     else:
         form = BOLForm()
 
@@ -7175,6 +7175,9 @@ def schedule_activity_toggle_done_view(request, pk):
     if back_d:
         return redirect(f"/automations/schedule/?d={back_d}&view={back_view}")
     return redirect("schedule_dashboard")
+
+
+
 
 
 
