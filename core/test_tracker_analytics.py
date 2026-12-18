@@ -280,3 +280,49 @@ class AnalyticsIntegrationTests(TestCase):
         self.assertNotContains(response, "ETA volatility")
         self.assertTrue(any(m["count"] == 0 for m in response.context["shipment"]["volume"]))
 
+
+    def test_full_editor_confirms_active_order_and_keeps_estimate_separate(self):
+        order = self.order(status="In transit", actual_delivery_date=None)
+        url = reverse("order_container_edit", args=[order.pk])
+        actual = self.today - timedelta(days=1)
+        estimate = self.today - timedelta(days=3)
+        data = {"customer_name": order.customer_name, "status": "In transit",
+                "requested_date": self.today.isoformat(), "shipping_line_id": "0010",
+                "actual_delivery_date": actual.isoformat(),
+                "estimated_delivery_date": estimate.isoformat()}
+        for prefix in ("lines", "tags", "docs"):
+            data[prefix + "-TOTAL_FORMS"] = "0"
+            data[prefix + "-INITIAL_FORMS"] = "0"
+        response = self.client.post(url, data, follow=True)
+        self.assertContains(response, 'value="' + actual.isoformat() + '"')
+        order.refresh_from_db()
+        self.assertEqual(order.status, "Delivered")
+        self.assertEqual(order.actual_delivery_date, actual)
+        self.assertEqual(order.estimated_delivery_date, estimate)
+        confirmed = self.client.get(self.url, {"basis": "confirmed"})
+        self.assertEqual(confirmed.context["shipment"]["eligible"], 1)
+        self.assertEqual(confirmed.context["coverage"]["used"], 0)
+        data.update(status="Delivered", actual_delivery_date="")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        order.refresh_from_db()
+        self.assertIsNone(order.actual_delivery_date)
+        self.assertEqual(order.estimated_delivery_date, estimate)
+        self.assertEqual(self.client.get(self.url).context["coverage"]["used"], 1)
+        self.assertEqual(self.client.get(self.url, {"basis": "confirmed"}).context["shipment"]["eligible"], 0)
+
+    def test_editor_does_not_silently_discard_confirmations(self):
+        order = self.order()
+        data = {"customer_name": order.customer_name, "status": "Delivered"}
+        form = OrderContainerForm(data, instance=order, company=self.company)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().actual_delivery_date, self.today)
+        data.update(status="In transit", actual_delivery_date=self.today.isoformat())
+        form = OrderContainerForm(data, instance=order, company=self.company)
+        self.assertFalse(form.is_valid())
+        self.assertIn("actual_delivery_date", form.errors)
+        order.refresh_from_db()
+        data["actual_delivery_date"] = ""
+        form = OrderContainerForm(data, instance=order, company=self.company)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertIsNone(form.save().actual_delivery_date)
+
