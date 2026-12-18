@@ -468,11 +468,21 @@ class OrderContainerForm(forms.ModelForm):
         3) Requested date
         """
         cleaned = super().clean()
-        if (cleaned.get("status") or "").strip().casefold() != "delivered":
-            # Reopened orders are no longer completed.
-            cleaned["actual_delivery_date"] = None
-        elif cleaned.get("actual_delivery_date") and cleaned["actual_delivery_date"] > timezone.localdate():
-            self.add_error("actual_delivery_date", "Actual delivery cannot be in the future.")
+        # An omitted control is different from deliberately clearing its value.
+        if self.add_prefix("actual_delivery_date") not in self.data and self.instance.pk:
+            cleaned["actual_delivery_date"] = self.instance.actual_delivery_date
+        actual = cleaned.get("actual_delivery_date")
+        if actual:
+            if actual > timezone.localdate():
+                self.add_error("actual_delivery_date", "Actual delivery cannot be in the future.")
+            elif ((self.instance.status or "").strip().casefold() == "delivered"
+                  and (cleaned.get("status") or "").strip().casefold() != "delivered"
+                  and "status" in self.changed_data and "status" in cleaned
+                  and self.add_prefix("status") in self.data):
+                self.add_error("actual_delivery_date",
+                               "Clear the actual delivery date to reopen this order, or keep the status Delivered.")
+            else:
+                cleaned["status"] = "Delivered"
         asap = bool(cleaned.get("requested_asap"))
         text = (cleaned.get("requested_date_text") or "").strip()
 
@@ -573,6 +583,8 @@ class IndustryRelationshipEdgeForm(forms.ModelForm):
         if source and target and source == target:
             raise forms.ValidationError("Source and target must be different nodes.")
         return cleaned
+
+
 
 
 
