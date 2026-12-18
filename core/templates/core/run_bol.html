@@ -81,9 +81,11 @@
             color: var(--text-muted);
         }
 
+        select,
         input[type="text"],
         input[type="number"],
         input[type="date"] {
+            min-width: 0;
             border-radius: 10px;
             border: 1px solid var(--border-subtle);
             background: #020617;
@@ -92,6 +94,7 @@
             font-size: 0.88rem;
         }
 
+        select:focus,
         input[type="text"]:focus,
         input[type="number"]:focus,
         input[type="date"]:focus {
@@ -164,6 +167,20 @@
             </div>
         {% endif %}
 
+        {% if downloads %}
+        <section style="margin-bottom:24px">
+            <div class="section-title">Your BOL files are ready</div>
+            <p>If your browser blocks a download, use the links below.</p>
+            {% for file in downloads %}
+            <a class="btn btn-primary bol-download" download="{{ file.name }}" href="{{ file.url }}">Download {{ file.label }}</a>
+            {% endfor %}
+        </section>
+        <script>
+            document.querySelectorAll(".bol-download").forEach((link, index) => {
+                setTimeout(() => link.click(), index * 500);
+            });
+        </script>
+        {% endif %}
         <div class="section-title">BOL Information Sheet</div>
 
         <form method="post">
@@ -186,11 +203,14 @@
             <div class="actions">
                 <a href="{% url 'dashboard' %}" class="btn btn-secondary">Back to dashboard</a>
                 <button type="submit" class="btn btn-primary">
-                    Generate BOL
+                    Generate Excel &amp; PDF
                 </button>
             </div>
         </form>
     </div>
 </div>
+</body>
+</html>
+
 </body>
 </html>
