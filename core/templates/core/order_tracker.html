@@ -1,32 +1,4 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>{{ automation_name }}</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
 
-
-  <style>
-    :root {
-      --bg-main: #020617;
-      --bg-card: #0b1120;
-      --accent: #facc15;
-      --text-main: #e5e7eb;
-      --text-muted: #9ca3af;
-      --border-subtle: #1f2937;
-      --success: #4ade80;
-      --danger: #f97373;
-      --input: rgba(2, 6, 23, 0.6);
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0; padding: 12px;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background: radial-gradient(circle at top, rgba(250, 204, 21, 0.16), transparent 55%) var(--bg-main);
-      color: var(--text-main);
-    }
-    .wrap { width: 100%; max-width: 1920px; margin: 0 auto; }
-    .top {
       display:flex; justify-content:space-between; align-items:center; gap:12px;
       margin-bottom: 14px;
     }
@@ -611,11 +583,12 @@
       </form>
     </div>
 
+    {% include "core/dashboard_editor.html" %}
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap;">
         <div>
           <div style="font-weight:900;">Active Orders</div>
-          <div class="muted tiny">Use “Mark delivered” once an order has arrived and confirm its actual delivery date — it will move to the Delivered section below. Edit manual ETAs and estimated delivery dates directly here, then save all at once. The Latest JSONCargo ETA column shows the most recent API result, even after you acknowledge an update.</div>
+          <div class="muted tiny">Edit ETA and estimated delivery here, or choose “Edit all fields” to update multiple orders. JSONCargo results are read-only.</div>
         </div>
         <div class="actions">
           <form method="post" action="{% if demo_mode %}{% url 'order_tracker_demo_action' %}{% else %}{% url 'order_tracker_reset_checks' %}{% endif %}" style="display:inline;">
@@ -623,7 +596,7 @@
             {% csrf_token %}
             <button class="btn btn-danger" type="submit" onclick="return confirm('Reset all order tracker checkboxes?');">Reset all checkboxes</button>
           </form>
-          <button class="btn" type="submit" form="bulkEtaForm">Save ETA / delivery edits</button>
+
         </div>
       </div>
 
@@ -680,7 +653,7 @@
         </thead>
         <tbody>
           {% for c in containers %}
-            <tr>
+            <tr data-order-id="{{ c.id }}">
               <td class="tracker-check-cell">
                 <form class="tracker-check-form" method="post" action="{% if demo_mode %}{% url 'order_tracker_demo_checkbox' %}{% else %}{% url 'order_container_set_tracker_checked' c.id %}{% endif %}">
                   {% csrf_token %}{% if demo_mode %}<input type="hidden" name="action" value="checked"><input type="hidden" name="container_id" value="{{ c.id }}">{% endif %}
@@ -812,7 +785,7 @@
         <div class="hint">These are orders whose status is <strong>Delivered</strong>. You can reopen an order if needed.</div>
         <div class="divider"></div>
 
-        <table>
+        <table id="batchDelivered">
           <thead>
             <tr>
               <th class="tracker-check-cell">Updated?</th>
@@ -831,7 +804,7 @@
           </thead>
           <tbody>
             {% for c in delivered_containers %}
-              <tr>
+              <tr data-order-id="{{ c.id }}">
                 <td class="tracker-check-cell">
                   <form class="tracker-check-form" method="post" action="{% if demo_mode %}{% url 'order_tracker_demo_checkbox' %}{% else %}{% url 'order_container_set_tracker_checked' c.id %}{% endif %}">
                     {% csrf_token %}{% if demo_mode %}<input type="hidden" name="action" value="checked"><input type="hidden" name="container_id" value="{{ c.id }}">{% endif %}
@@ -1329,6 +1302,12 @@
 
 </body>
 </html>
+
+
+
+
+
+
 
 
 
