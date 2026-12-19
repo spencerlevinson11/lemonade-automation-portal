@@ -92,7 +92,7 @@ def preserve_demo_tracking_results(request, containers):
 
 
 def _field_value(field, value):
-    if field in DATE_FIELDS:
+    if field in DATE_FIELDS or field == 'actual_delivery_date':
         try: return date.fromisoformat(value) if value else None
         except (ValueError, TypeError): return None
     if field == 'requested_asap': return value == 'True'
@@ -291,6 +291,9 @@ def make_demo_containers(request, active, delivered):
         r.origin_country = c.origin_country or 'Netherlands'
         # Demo tags are session-only. Never read the source company's tag relation.
         changes = overrides.get(str(c.pk), {})
+        # Confirmations in the demo are session-only. Never prefill source actuals.
+        r.actual_delivery_date = _field_value('actual_delivery_date', changes.get('fields', {}).get('actual_delivery_date'))
+        r.carrier = changes.get('fields', {}).get('carrier', r.carrier)
         r.demo_tags = changes.get('tags', [])
         if 'owner' in changes: r.assigned_to = changes['owner']
         for field, value in changes.get('fields', {}).items():
@@ -349,7 +352,7 @@ def _demo_container(request, pk, source):
     created = _session_created(request).get(str(pk))
     if created is not None:
         obj = OrderContainer(pk=pk, company=source)
-        for field in DEMO_EDITABLE_FIELDS + ('carrier',):
+        for field in DEMO_EDITABLE_FIELDS + ('carrier','actual_delivery_date'):
             if field in created:
                 setattr(obj, field, _field_value(field, created[field]))
         return obj
@@ -479,6 +482,9 @@ def demo_action(request):
     from django.http import JsonResponse
     if not is_demo_user(request.user):
         raise Http404
+    if "dashboard_edits" in request.POST:
+        from .dashboard_edits import save_dashboard
+        return save_dashboard(request, temporary=True)
     source = _source_company()
     if source is None:
         raise Http404
@@ -532,8 +538,16 @@ def demo_action(request):
         elif action == 'checked':
             change['checked'] = request.POST.get('checked') == '1'
         elif action == 'delivered':
-            current = OrderContainer.objects.get(pk=pk, company=source)
-            change['status'] = 'Delivered' if change.get('status', current.status).casefold() != 'delivered' else 'In Transit'
+            current = _demo_container(request, pk, source)
+            base_status = change.get('fields', {}).get('status', current.status)
+            change['status'] = 'Delivered' if change.get('status', base_status).casefold() != 'delivered' else 'In Transit'
+            if change['status'] != 'Delivered':
+                change.setdefault('fields', {})['actual_delivery_date'] = ''
+            if str(pk) in _session_created(request):
+                draft = _session_created(request)[str(pk)]
+                draft['status'] = change['status']
+                if change['status'] != 'Delivered':
+                    draft['actual_delivery_date'] = ''
         elif action == 'edit':
             for field in ('owner','origin','status','eta'):
                 if field in request.POST:
