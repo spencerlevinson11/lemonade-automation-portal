@@ -1,0 +1,231 @@
+{{ dashboard_editor|json_script:"dashboard-editor-data" }}
+<style>
+  .batch-tools{position:sticky;top:6px;z-index:12;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;margin:0 0 12px;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:12px;box-shadow:0 4px 18px #0003}
+  .batch-tools [aria-pressed=true],.batch-tools .save-ready{background:var(--accent);color:#111827}
+  .batch-tools .feedback{font-size:.83rem;flex:1;min-width:120px}
+  .batch-tools .failure{color:var(--danger,#dc2626);font-weight:700}
+  .batch-order{border:1px solid var(--border-subtle);border-radius:12px;margin:12px 0;padding:14px;background:var(--bg-card);font-size:.86rem}
+  .batch-order.changed{border-left:4px solid var(--accent)}
+  .batch-order h3{font-size:.96rem;margin:0 0 12px;overflow-wrap:anywhere}
+  .batch-order .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px;margin:8px 0;align-items:end}
+  .batch-order label{font-size:.78rem;min-width:0;margin:0}
+  .batch-order input,.batch-order select,.batch-order textarea{margin-top:5px;min-width:0;min-height:36px;padding:7px;font-size:.85rem;box-sizing:border-box}
+  .batch-order input[type=checkbox]{min-height:0;width:auto;margin:10px 6px}
+  .batch-order input[type=date]{color-scheme:dark}
+  .batch-order input[type=color]{padding:3px}
+  .batch-order select option{background:var(--bg-card);color:var(--text-main)}
+  .batch-order summary{cursor:pointer;padding:10px 0 3px;color:var(--accent);font-weight:600;justify-content:flex-start}
+  .batch-order summary:before{content:"+";margin-right:8px}
+  .batch-order details[open] summary:before{content:"−"}
+  .batch-order .item{padding:8px 0;border-top:1px solid var(--border-subtle)}
+  .batch-order .item label:first-child{grid-column:span 2}
+  .batch-order .item button{justify-self:start}
+  @media(max-width:520px){.batch-order .item label:first-child{grid-column:auto}.batch-tools{top:0}.batch-tools .feedback{flex-basis:100%}}
+  .batch-tools [hidden], .active-orders-table[hidden], #batchDelivered[hidden]{display:none!important}
+</style>
+<div class="batch-tools">
+  <button type="button" class="btn" id="editOrders" aria-pressed="false">Edit all fields</button>
+  <button class="btn" id="saveOrders" type="submit" form="bulkEtaForm">Save ETA / delivery edits</button>
+  <span class="feedback muted" id="editFeedback" role="status" aria-live="polite"></span>
+  <button type="button" class="btn btn-danger" id="discardOrders" hidden>Discard edits</button>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const byId = id => document.getElementById(id);
+  const config = JSON.parse(byId('dashboard-editor-data').textContent);
+  const form = byId('bulkEtaForm'), toggle = byId('editOrders'), save = byId('saveOrders');
+  const feedback = byId('editFeedback'), discard = byId('discardOrders');
+  const initial = config.rows, draft = structuredClone(initial);
+  const quick = new Map(), dirty = new Set(), cards = new Map();
+  let editing = false, saving = false, navigating = false;
+  const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  const make = (parent, tag, text, cls) => {
+    const el = document.createElement(tag);
+    if (text !== undefined) el.textContent = text;
+    if (cls) el.className = cls;
+    parent.append(el);
+    return el;
+  };
+  function announce(message, error=false) {
+    feedback.textContent = message;
+    feedback.classList.toggle('failure',error);
+  }
+  function refresh(id) {
+    if (same(initial[id], draft[id])) dirty.delete(id); else dirty.add(id);
+    cards.get(id)?.classList.toggle('changed',dirty.has(id));
+    discard.hidden = !dirty.size;
+    save.classList.toggle('save-ready',dirty.size>0);
+    save.textContent = editing || dirty.size ? 'Save all edits' : 'Save ETA / delivery edits';
+    announce(dirty.size ? dirty.size+' order'+(dirty.size===1?'':'s')+' changed' :
+      editing ? (config.demo?'Temporary demo edits only.':'An actual date marks the order Delivered. Clear it to reopen.') : '');
+  }
+  function button(parent, text, handler) {
+    const b = make(parent,'button',text,'btn');
+    b.type='button'; b.onclick=handler;
+  }
+  function build(id, parent) {
+    const row = draft[id], controls = {};
+    const card = make(parent,'article',undefined,'batch-order');
+    cards.set(id,card);
+    make(card,'h3',[row.rpc_number || '#'+id,row.customer_name,row.location_name,row.container_number].filter(Boolean).join(' · '));
+    const primary = make(card,'div',undefined,'fields');
+    function field(group, obj, key, title, type='text', choices=null) {
+      if (!(key in obj)) return;
+      const label = make(group,'label',title);
+      const input = make(label, choices?'select':type==='textarea'?'textarea':'input');
+      if (choices) {
+        for (const [value, text] of choices) input.add(new Option(text,value));
+        if (![...input.options].some(o=>o.value===obj[key])) input.add(new Option(obj[key],obj[key]));
+      } else if (type!=='textarea') input.type=type;
+      if (type==='checkbox') input.checked=obj[key]; else input.value=obj[key];
+      if (key==='actual_delivery_date') input.max="{% now 'Y-m-d' %}";
+      if (key==='pallets'||key==='units_per_pallet') input.min='0';
+      if (key==='status') input.setAttribute('list','batch-statuses');
+      if (obj===row) controls[key]=input;
+      input.addEventListener('input',()=>{
+        obj[key]=type==='checkbox'?input.checked:input.value;
+        if (obj===row) {
+          const set=(k,v)=>{
+            row[k]=v;
+            if (typeof v==='boolean') controls[k].checked=v; else controls[k].value=v;
+          };
+          const requested=['requested_date','requested_date_text','requested_asap'];
+          if (requested.includes(key) && obj[key]) for (const other of requested)
+            if (other!==key) set(other,other==='requested_asap'?false:'');
+          if (key==='actual_delivery_date' && obj[key]) set('status','Delivered');
+          const old = quick.get(id+'_'+key);
+          if (old) old.value=obj[key];
+        }
+        refresh(id);
+      });
+    }
+    field(primary,row,'status','Status');
+    field(primary,row,'loading_date','Loading date','date');
+    field(primary,row,'etd','ETD','date');
+    field(primary,row,'eta','ETA','date');
+    field(primary,row,'eta_city','ETA city');
+    field(primary,row,'estimated_delivery_date','Estimated delivery','date');
+    field(primary,row,'actual_delivery_date','Actual delivery','date');
+    const second = make(card,'div',undefined,'fields');
+    field(second,row,'customer_name','Customer');
+    field(second,row,'location_name','Location');
+    field(second,row,'po_number','PO number');
+    field(second,row,'assigned_to','Owner','text',config.retriever?[['','—'],['Spencer','Spencer'],['Jaime','Jaime']]:null);
+    field(second,row,'requested_date','Requested date','date');
+    field(second,row,'requested_date_text','Requested month / window');
+    field(second,row,'requested_asap','ASAP','checkbox');
+    const more = make(card,'details');
+    make(more,'summary','Shipping details, vessel and notes');
+    const info = make(more,'div',undefined,'fields');
+    for (const [key,title] of Object.entries({rpc_number:config.retriever?'RPC number':'Order ID',container_number:'Container number',booking_number:'Booking number',bill_of_lading_number:'Bill of lading',origin_country:'Origin country',carrier:'Carrier (fallback)',vessel_name:'Vessel name',vessel_mmsi:'Vessel MMSI',vessel_imo:'Vessel IMO'})) field(info,row,key,title);
+    field(info,row,'shipping_line_id','Shipping line','text',config.carriers);
+    field(more,row,'notes','Notes','textarea');
+    for (const key of ['lines','tags']) {
+      const lines = key==='lines', section = make(card,'details');
+      const summary=make(section,'summary'), list=make(section,'div');
+      function renderItems() {
+        summary.textContent=(lines?'Contents':'Tags')+' ('+row[key].length+')';
+        list.replaceChildren();
+        row[key].forEach((obj,i)=>{
+          const group=make(list,'div',undefined,'fields item');
+          if (lines) {
+            field(group,obj,'item_description','Description');
+            field(group,obj,'mould_number','Mould');
+            field(group,obj,'pallets','Pallets','number');
+            field(group,obj,'units_per_pallet','Units per pallet','number');
+          } else {
+            field(group,obj,'name','Tag'); field(group,obj,'color','Color','color');
+          }
+          button(group,'Remove',()=>{
+            if (!confirm('Remove this '+(lines?'item':'tag')+' when you save?')) return;
+            row[key].splice(i,1); renderItems(); refresh(id);
+          });
+        });
+      }
+      renderItems();
+      button(section,lines?'+ Add item':'+ Add tag',()=>{
+        const obj=lines?{id:'',item_description:'',pallets:'0',units_per_pallet:'0'}:{id:'',name:'',color:'#2563eb'};
+        if (lines && config.retriever) obj.mould_number='';
+        row[key].push(obj); renderItems(); refresh(id);
+        list.lastElementChild.querySelector('input').focus();
+      });
+    }
+    card.classList.toggle('changed',dirty.has(id));
+  }
+  const groups=[];
+  for (const [table,delivered] of [[document.querySelector('.active-orders-table'),false],[byId('batchDelivered'),true]]) {
+    const panel=document.createElement('div');
+    panel.hidden=true; table.before(panel);
+    const ids=[...table.querySelectorAll('[data-order-id]')].map(tr=>tr.dataset.orderId);
+    groups.push({table,panel,ids,delivered});
+    if (!delivered) for (const id of ids) {
+      for (const key of ['eta','eta_city','estimated_delivery_date']) {
+        const input=form.elements.namedItem(key+'_'+id);
+        quick.set(id+'_'+key,input);
+        input.addEventListener('input',()=>{draft[id][key]=input.value;refresh(id);});
+      }
+    }
+  }
+  function renderGroup(g) {
+    if (!editing || g.panel.childElementCount) return;
+    if (g.delivered && !g.table.closest('details').open) return;
+    for (const id of g.ids) build(id,g.panel);
+    if (!g.ids.length) make(g.panel,'p','No matching orders.','muted');
+  }
+  groups[1].table.closest('details').addEventListener('toggle',()=>renderGroup(groups[1]));
+  toggle.onclick=()=>{
+    editing=!editing;
+    toggle.textContent=editing?'Exit edit mode':'Edit all fields';
+    toggle.setAttribute('aria-pressed',String(editing));
+    for (const group of groups) {
+      group.panel.hidden=!editing; group.table.hidden=editing;
+      if (!editing) group.panel.replaceChildren(); else renderGroup(group);
+    }
+    if (!editing) cards.clear();
+    save.textContent=editing||dirty.size?'Save all edits':'Save ETA / delivery edits';
+    if (!dirty.size) announce(editing?(config.demo?'Temporary demo edits only.':'An actual date marks the order Delivered. Clear it to reopen.'):'');
+    else announce(dirty.size+' changed. '+(editing?'':'Edits retained until saved or discarded.'));
+  };
+  discard.onclick=()=>{
+    if (!confirm('Discard all unsaved dashboard edits?')) return;
+    navigating=true; location.reload();
+  };
+  window.addEventListener('beforeunload',e=>{
+    if (dirty.size && !navigating) {e.preventDefault();e.returnValue='';}
+  });
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if (saving) return;
+    if (!dirty.size) {announce('No changes to save.');return;}
+    for (const card of cards.values()) {
+      const invalid=card.querySelector(':invalid');
+      if (invalid) {
+        const section=invalid.closest('details'); if(section) section.open=true;
+        invalid.reportValidity();return;
+      }
+    }
+    const batch={};
+    for (const id of dirty) {
+      const changes={};
+      for (const [k,value] of Object.entries(draft[id])) if(!same(value,initial[id][k])) changes[k]=value;
+      batch[id]={before:initial[id],changes};
+    }
+    const body=new URLSearchParams({csrfmiddlewaretoken:form.elements.csrfmiddlewaretoken.value,dashboard_edits:JSON.stringify(batch)});
+    saving=true;save.disabled=toggle.disabled=discard.disabled=true;
+    for (const g of groups) g.table.inert=g.panel.inert=true;
+    announce('Saving…');
+    try {
+      const response=await fetch(form.action,{method:'POST',credentials:'same-origin',body});
+      if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Save could not be confirmed. Check your connection and sign-in before retrying.');
+      const result=await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error||'Unable to save changes.');
+      navigating=true;location.reload();
+    } catch(err) {
+      announce(err.message,true);
+      saving=false;save.disabled=toggle.disabled=discard.disabled=false;
+      for (const g of groups) g.table.inert=g.panel.inert=false;
+    }
+  });
+});
+</script>
+<datalist id="batch-statuses"><option value="Booked"><option value="In transit"><option value="On water"><option value="Customs hold"><option value="Delivered"></datalist>
