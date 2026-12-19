@@ -5457,6 +5457,9 @@ def order_tracker_view(request):
             }
         )
 
+    from .dashboard_edits import editor_data
+    dashboard_editor = editor_data(active_containers, delivered_containers, demo_mode,
+                                   bool(company and not demo_mode and is_retriever_company(company)))
     return render(
         request,
         "core/order_tracker.html",
@@ -5464,6 +5467,7 @@ def order_tracker_view(request):
             "automation_name": "Order Tracker",
             "company": company,
             "company_display": ("Demo Workspace" if demo_mode else (company.name if company else "All Companies")),
+            "dashboard_editor": dashboard_editor,
             "containers": active_containers,
             "delivered_containers": delivered_containers,
             "q": q,
@@ -5921,6 +5925,11 @@ def order_container_sync_jsoncargo_view(request, container_id: int):
 @login_required
 def order_tracker_bulk_update_view(request):
     """Save manual ETA edits made directly on the master Order Tracker screen."""
+    if "dashboard_edits" in request.POST:
+        from .dashboard_edits import save_dashboard
+        return save_dashboard(request)
+    if not request.POST.getlist("container_ids"):
+        return redirect("order_tracker")
     user = request.user
     if user.is_superuser:
         containers = OrderContainer.objects.filter(is_archived=False).exclude(status__iexact="Delivered")
@@ -7175,6 +7184,8 @@ def schedule_activity_toggle_done_view(request, pk):
     if back_d:
         return redirect(f"/automations/schedule/?d={back_d}&view={back_view}")
     return redirect("schedule_dashboard")
+
+
 
 
 
