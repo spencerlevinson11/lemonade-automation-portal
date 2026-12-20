@@ -65,8 +65,9 @@
     @media(max-width:730px) {body {padding:18px 12px}.cards {grid-template-columns:1fr}.period {text-align:left}.card {padding:15px}.metric-card {padding:16px}.metric-value {font-size:2.2rem}.segments a {padding:8px 11px}.table-wrap {margin-right:-5px}.rate {min-width:95px}}
     @media(prefers-reduced-motion:no-preference) {.segments a {transition:background-color .15s}}
   </style>
+{% include "core/tracker_style.html" %}
 </head>
-<body>
+<body class="tracker-analytics">
 <div class="wrap">
   <a class="back" href="{% url 'order_tracker' %}">← Order Tracker</a>
   <header>
