@@ -211,26 +211,26 @@ html:has(#naber-plastics-global-theme){
 html:has(#naber-plastics-global-theme) :is(.key,.item-info,.item-info .tiny,th){color:#244a58!important}
 html:has(#naber-plastics-global-theme) .scopes button[aria-pressed=false]{background:transparent!important;color:#215967!important;border-color:transparent!important;box-shadow:none!important}
 html:has(#naber-plastics-global-theme) .scopes button[aria-pressed=true]{background:#176276!important;color:white!important;box-shadow:none!important}
-/* Light work surfaces, with a high-contrast nautical chart. */
-:root{color-scheme:light;--bg-main:#f3f6f7;--bg-card:#fff;--text-main:#122f40;--text-muted:#586e7b;--accent:#ffca53;--border-subtle:#d9e3e7;--input:#f7fafb;--success:#087256;--danger:#b63936;--shade:#edf3f5;--link:#076278}
+/* Keep the dedicated light account theme separate from the default dark tracker. */
+html:has(#naber-plastics-global-theme){color-scheme:light;--bg-main:#f3f6f7;--bg-card:#fff;--text-main:#122f40;--text-muted:#586e7b;--accent:#ffca53;--border-subtle:#d9e3e7;--input:#f7fafb;--success:#087256;--danger:#b63936;--shade:#edf3f5;--link:#076278}
 body{background:var(--bg-main)}
-body .card,body .batch-tools{box-shadow:0 3px 6px #10384805}
-body .btn,body .btn2{background:white;border-color:#cbd9de;color:var(--text-main)}
-body .btn:hover,body .btn2:hover{background:#eaf2f4;border-color:#8daab5}
-body :is(input:not([type=radio],[type=checkbox]),select,textarea){border-color:#cbd9de;color:var(--text-main);background:#fff}
-body input::placeholder,body textarea::placeholder{color:#667e8a}
-body :is(input[type=checkbox],input[type=radio]){accent-color:#087568}
+:where(html:has(#naber-plastics-global-theme)) body .card,:where(html:has(#naber-plastics-global-theme)) body .batch-tools{box-shadow:0 3px 6px #10384805}
+:where(html:has(#naber-plastics-global-theme)) body .btn,:where(html:has(#naber-plastics-global-theme)) body .btn2{background:white;border-color:#cbd9de;color:var(--text-main)}
+:where(html:has(#naber-plastics-global-theme)) body .btn:hover,:where(html:has(#naber-plastics-global-theme)) body .btn2:hover{background:#eaf2f4;border-color:#8daab5}
+:where(html:has(#naber-plastics-global-theme)) body :is(input:not([type=radio],[type=checkbox]),select,textarea){border-color:#cbd9de;color:var(--text-main);background:#fff}
+:where(html:has(#naber-plastics-global-theme)) body input::placeholder,:where(html:has(#naber-plastics-global-theme)) body textarea::placeholder{color:#667e8a}
+:where(html:has(#naber-plastics-global-theme)) body :is(input[type=checkbox],input[type=radio]){accent-color:#087568}
 body .muted,body .hint,.item-info,.item-info .tiny,body .order-meta{color:var(--text-muted)}
-body th,body th a{color:#455e6c}
-body th a:hover,body .overview-title a,body .sync-title h2:before{color:#036e69}
-body .badge:not([style]){color:#264957;background:#f2f6f8;border-color:#dce6ea}
-body td span.badge.state{color:#155998;background:#e2f2ff;border-color:transparent}
-body td span.state[data-state=booked]{color:#634299;background:#f0eaff}
-body td span.state:is([data-state*=hold],[data-state*=delay]){color:#914010;background:#ffecd9}
-body td span.state:is([data-state=delivered],[data-state="on water"]){color:#096554;background:#dcf6ee}
-body td .badge[style*="249,115"]{color:#9b293a!important}
-body td .badge[style*="250,204"]{color:#765200!important}
-body .rail{padding:12px 0;color:#506a78}
+:where(html:has(#naber-plastics-global-theme)) body th,:where(html:has(#naber-plastics-global-theme)) body th a{color:#455e6c}
+:where(html:has(#naber-plastics-global-theme)) body th a:hover,:where(html:has(#naber-plastics-global-theme)) body .overview-title a,:where(html:has(#naber-plastics-global-theme)) body .sync-title h2:before{color:#036e69}
+:where(html:has(#naber-plastics-global-theme)) body .badge:not([style]){color:#264957;background:#f2f6f8;border-color:#dce6ea}
+:where(html:has(#naber-plastics-global-theme)) body td span.badge.state{color:#155998;background:#e2f2ff;border-color:transparent}
+:where(html:has(#naber-plastics-global-theme)) body td span.state[data-state=booked]{color:#634299;background:#f0eaff}
+:where(html:has(#naber-plastics-global-theme)) body td span.state:is([data-state*=hold],[data-state*=delay]){color:#914010;background:#ffecd9}
+:where(html:has(#naber-plastics-global-theme)) body td span.state:is([data-state=delivered],[data-state="on water"]){color:#096554;background:#dcf6ee}
+:where(html:has(#naber-plastics-global-theme)) body td .badge[style*="249,115"]{color:#9b293a!important}
+:where(html:has(#naber-plastics-global-theme)) body td .badge[style*="250,204"]{color:#765200!important}
+body .rail{padding:12px 0;color:var(--text-muted)}
 .rail time{margin-left:auto;font-size:12px}
 body .nav-analytics{margin-left:10px}
 body .mast{margin:18px 0}
@@ -264,20 +264,19 @@ body .card.ocean{background:#0b2b3c;border-color:#0b2b3c;color:#fff}
 .side h2{font-size:19px}
 .side .counts{grid-template-columns:1fr;max-height:160px;gap:0}
 .counts li{background:none;padding:6px 0;gap:11px}
-.counts li+li{border-top:1px solid #edf1f3}
+.counts li+li{border-top:var(--edge)}
 .counts li:before{width:9px;height:9px;background:#12ac95}
 .counts li[data-status=intransit]:before{background:#318bd3}
 .counts li[data-status=booked]:before{background:#8a69cd}
 .counts li[data-status*=hold]:before{background:#ef843c}
 .counts strong{font-size:17px}
-body .scopes button[aria-pressed=true]{background:#fff;color:#103848;border-color:#d6e3e7;box-shadow:0 1px 2px #10384814}
-.scopes button:hover{background:#e4edef;color:#103848}
-body .scope button,body #orderList .btn[type=submit]:not(.btn-danger){background:#0b645f;color:#fff;border-color:#0b645f}
-body .scope button:hover{background:#114942}
-body #editOrders[aria-pressed=true]{background:#e2f7f4;color:#08574f;border-color:#64b8ad}
-body .batch-order input[type=date]{color-scheme:light}
-body .tracker-check-cell input{color-scheme:light}
-.tracker-analytics .metric-card:nth-child(3) .metric-value{color:#935812}
+:where(html:has(#naber-plastics-global-theme)) body .scopes button[aria-pressed=true]{background:#fff;color:#103848;border-color:#d6e3e7;box-shadow:0 1px 2px #10384814}
+:where(html:has(#naber-plastics-global-theme)) .scopes button:hover{background:#e4edef;color:#103848}
+body .scope button,body #orderList .btn[type=submit]:not(.btn-danger){background:#096b64;color:#fff;border-color:#18877d}
+:where(html:has(#naber-plastics-global-theme)) body #editOrders[aria-pressed=true]{background:#e2f7f4;color:#08574f;border-color:#64b8ad}
+:where(html:has(#naber-plastics-global-theme)) body .batch-order input[type=date]{color-scheme:light}
+:where(html:has(#naber-plastics-global-theme)) body .tracker-check-cell input{color-scheme:light}
+:where(html:has(#naber-plastics-global-theme)) .tracker-analytics .metric-card:nth-child(3) .metric-value{color:#935812}
 html:has(#naber-plastics-global-theme) .ocean :is(.map-heading,.key,.voyage){background:#0b2b3c!important}
 html:has(#naber-plastics-global-theme) .ocean :is(h2,.key,.key small,.voyage span,.voyage strong,#mappedTotal){color:white!important}
 @media(max-width:1000px){
@@ -299,16 +298,21 @@ html:has(#naber-plastics-global-theme) .ocean :is(h2,.key,.key small,.voyage spa
  .ocean .key{padding:5px 10px 10px}
 }
 body #jsoncargoLoadingOverlay .loading-card{background:var(--bg-card);color:var(--text-main)}
-body summary[style*="var(--accent)"]{color:#076278!important}
-.tracker-analytics{--track:#eaf0f4;--positive:#087568}
-.tracker-analytics .bar{background:var(--track)}
-.tracker-analytics .bar-fill{background:#11867b}
-body .error,body .errorlist{color:#a72b2b}
-body .success{color:#116849}
+:where(html:has(#naber-plastics-global-theme)) body summary[style*="var(--accent)"]{color:#076278!important}
+:where(html:has(#naber-plastics-global-theme)) .tracker-analytics{--track:#eaf0f4;--positive:#087568}
+:where(html:has(#naber-plastics-global-theme)) .tracker-analytics .bar{background:var(--track)}
+:where(html:has(#naber-plastics-global-theme)) .tracker-analytics .bar-fill{background:#11867b}
+:where(html:has(#naber-plastics-global-theme)) body .error,:where(html:has(#naber-plastics-global-theme)) body .errorlist{color:#a72b2b}
+:where(html:has(#naber-plastics-global-theme)) body .success{color:#116849}
 body .pins button:focus-visible{outline-color:white}
 body .pins button:not(:empty){font-size:10px;line-height:1}
 body .pins button:not(:empty):before{width:26px;height:26px}
 .ocean .voyage{min-height:64px}
 html:has(#naber-plastics-global-theme) .ocean .pins button{color:#103848!important;background:transparent!important;padding:0!important}
 
+body .error,body .errorlist{color:var(--danger)}
+body .success{color:var(--success)}
+body td .state[data-state="on water"]{color:var(--success);background:#21ab761c;border-color:#21ab7650}
+body .overview-title a{color:var(--link)}
+body .scope button:hover,body #orderList .btn[type=submit]:not(.btn-danger):hover{background:#0b776e}
 </style>
