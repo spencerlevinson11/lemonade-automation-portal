@@ -22,8 +22,9 @@
     @keyframes spin { to { transform:rotate(360deg); } }
     @media (max-width: 650px) { .stats { grid-template-columns: repeat(2, minmax(120px, 1fr)); } }
   </style>
+{% include "core/tracker_style.html" %}
 </head>
-<body>
+<body class="tracker-sync-progress">
   <div class="wrap">
     <div class="card" id="syncCard">
       <div class="row">
