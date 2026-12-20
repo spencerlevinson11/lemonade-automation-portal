@@ -1,5 +1,4 @@
-
-  <meta charset="utf-8">
+<meta charset="utf-8">
   <title>{{ automation_name }}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
@@ -134,14 +133,15 @@
     }
     @keyframes spin { to { transform: rotate(360deg); } }
   </style>
+{% include "core/tracker_style.html" %}
 </head>
 
-<body>
+<body class="tracker-editor">
   <div class="wrap">
     <div class="top">
       <div class="title">
         <h1>{% if container %}Edit container{% else %}New container{% endif %}</h1>
-        <p class="muted">{{ company.name }} • Everything is editable — update as the container moves.</p>
+        <p class="muted">{{ company.name }}</p>
       </div>
       <div class="right">
         <a class="btn2" href="{% url 'order_tracker' %}">← Back</a>
@@ -195,6 +195,7 @@
 
       <div class="card">
         <div class="grid">
+          <h2>Order details</h2>
           <div class="field">
             <label>Customer name</label>
             {{ form.customer_name }}
@@ -252,6 +253,7 @@
             {{ form.rpc_number.errors }}
           </div>
 
+          <h2>Shipping details</h2>
           <div class="field">
             <label>Loading date</label>
             {{ form.loading_date }}
@@ -298,6 +300,7 @@
             {{ form.vessel_imo }}
             {{ form.vessel_imo.errors }}
           </div>
+          <h2>Schedule and delivery</h2>
           <div class="field">
             <label>ETD</label>
             {{ form.etd }}
@@ -551,7 +554,7 @@
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px;">
           <div>
-            <div style="font-weight:900;">Contents (mixed containers supported)</div>
+            <div style="font-weight:900;">Contents</div>
             <div class="muted tiny">Add one line per item: pallets × units/pallet. Total units auto-calculates on save.</div>
           </div>
           <button class="btn2" type="button" id="addLineBtn">+ Add line</button>
@@ -869,88 +872,6 @@
   </div>
 </body>
 </html>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
