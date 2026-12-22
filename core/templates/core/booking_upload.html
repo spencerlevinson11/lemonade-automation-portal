@@ -1,0 +1,70 @@
+<style>
+  .bookings{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:18px 0 0}
+  #bookingDrop{display:flex;align-items:center;gap:12px;flex:1 1 380px;min-width:0;background:var(--bg-card);padding:11px 14px;border:1px dashed #698397;border-radius:12px}
+  #bookingDrop.dragging{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+  #bookingDrop small{display:block;color:var(--text-muted);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+  #bookingDrop button{flex-shrink:0}
+  .bookings nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .bookings a[aria-current=true]{border-color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+  .booking-notice{margin-top:8px;padding:8px;border:1px solid #d5a74677;background:#d5a74610;border-radius:8px;font-size:12px;overflow-wrap:anywhere}
+  .booking-notice summary{cursor:pointer;padding:5px 0;color:var(--link)}
+  .booking-notice form{margin-top:6px}
+  .booking-notice details div{margin-bottom:4px;white-space:pre-line}
+  @media(max-width:500px){#bookingDrop{flex-wrap:wrap}}
+</style>
+<section class="bookings" aria-label="Booking confirmations">
+  <form id="bookingDrop" method="post" action="{% url 'booking_upload' %}" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="file" name="confirmations" id="bookingFiles" multiple accept=".pdf,application/pdf" hidden>
+    <button type="button" class="btn" id="pickBooking">↑ Import bookings</button>
+    <div><strong>Drop confirmation PDFs here</strong>
+      <small id="bookingHelp" role="status">Updates matching RPCs immediately. Up to 10 files, 10 MB total.</small>
+    </div>
+  </form>
+  <nav aria-label="Booking review filters">
+    <a class="btn" aria-current="{{ booking_only|yesno:'true,false' }}" href="?booking_review=1#bookingDrop">Booking review · {{ booking_count }}</a>
+    {% if booking_only or sort == 'booking' %}
+      <a class="btn" href="{% url 'order_tracker' %}#bookingDrop">All orders</a>
+    {% else %}
+      <a class="btn" href="{% querystring sort='booking' dir='desc' %}#bookingDrop">Review first</a>
+    {% endif %}
+  </nav>
+</section>
+{% if booking_only %}
+  <p class="hint">Open the booking reference to compare changes. Check estimated delivery, save any edits, then mark the booking reviewed.</p>
+{% endif %}
+<script>
+(() => {
+  const form=document.getElementById('bookingDrop'), input=document.getElementById('bookingFiles');
+  const pick=document.getElementById('pickBooking'), help=document.getElementById('bookingHelp');
+  const dirty=()=>document.getElementById('saveOrders')?.classList.contains('save-ready');
+  pick.onclick=()=>input.click();
+  function send(files) {
+    if (!files.length || pick.disabled) return;
+    if (dirty()) {
+      help.textContent='Save or discard dashboard edits before uploading.';
+      input.value=''; return;
+    }
+    if (files.length>10 || Array.from(files).reduce((n,f)=>n+f.size,0)>10485760) {
+      help.textContent='Choose up to 10 PDFs totaling at most 10 MB.';
+      input.value=''; return;
+    }
+    if (files!==input.files) input.files=files;
+    pick.disabled=true;
+    help.textContent='Reading booking confirmations…';
+    form.requestSubmit();
+  }
+  input.onchange=()=>send(input.files);
+  form.ondragover=e=>{e.preventDefault();form.classList.add('dragging');};
+  form.ondragleave=()=>form.classList.remove('dragging');
+  form.ondrop=e=>{e.preventDefault();form.classList.remove('dragging');send(e.dataTransfer.files);};
+  document.querySelectorAll('.review-booking').forEach(review=>{
+    review.onsubmit=e=>{
+      if (dirty()) {
+        e.preventDefault();
+        alert('Save your dashboard edits before marking the booking reviewed.');
+      }
+    };
+  });
+})();
+</script>
