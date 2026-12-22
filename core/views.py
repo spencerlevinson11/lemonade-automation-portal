@@ -5137,6 +5137,29 @@ def order_tracker_view(request):
     if assigned_to:
         containers = containers.filter(assigned_to__iexact=assigned_to)
 
+    booking_enabled = bool(company and not demo_mode and not user.is_superuser)
+    booking_only = booking_enabled and request.GET.get("booking_review") == "1"
+    booking_count = 0
+    if booking_enabled:
+        from django.db.models import Prefetch, OuterRef, Subquery
+        from django.db.models.functions import Coalesce
+        from .booking_import import active
+        from .models import BookingImport
+
+        pending = BookingImport.objects.filter(reviewed_at=None).order_by("-pk")
+        review_ids = active(company).filter(booking_imports__reviewed_at=None,
+            booking_imports__isnull=False).order_by().values("pk").distinct()
+        booking_count = review_ids.count()
+        containers = containers.prefetch_related(Prefetch(
+            "booking_imports", queryset=pending, to_attr="pending_bookings"))
+        if booking_only:
+            containers = containers.filter(pk__in=review_ids)
+        if sort == "booking" or (booking_only and not sort):
+            containers = containers.annotate(booking_rank=Coalesce(Subquery(
+                pending.filter(container_id=OuterRef("pk")).values("pk")[:1]), 0))
+            sort = "booking"
+            direction = "desc"
+
     # Sorting (whitelisted)
     sort_map = {
         "customer": "customer_name",
@@ -5147,6 +5170,8 @@ def order_tracker_view(request):
         "loading": "loading_date",
         "assigned_to": "assigned_to",
     }
+    if booking_enabled and sort == "booking":
+        sort_map["booking"] = "booking_rank"
     sort_field = sort_map.get(sort)
 
     if direction not in {"asc", "desc"}:
@@ -5467,6 +5492,9 @@ def order_tracker_view(request):
             "automation_name": "Order Tracker",
             "company": company,
             "company_display": ("Demo Workspace" if demo_mode else (company.name if company else "All Companies")),
+            "booking_enabled": booking_enabled,
+            "booking_only": booking_only,
+            "booking_count": booking_count,
             "dashboard_editor": dashboard_editor,
             "containers": active_containers,
             "delivered_containers": delivered_containers,
@@ -7184,6 +7212,8 @@ def schedule_activity_toggle_done_view(request, pk):
     if back_d:
         return redirect(f"/automations/schedule/?d={back_d}&view={back_view}")
     return redirect("schedule_dashboard")
+
+
 
 
 
