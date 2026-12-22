@@ -1,0 +1,127 @@
+from datetime import date
+from io import BytesIO
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+from reportlab.pdfgen.canvas import Canvas
+
+from .models import BookingImport, Company, OrderContainer
+
+
+def pdf(rpc="6415", issued="2026-12-22", pickup=None, arrival="11 Feb 2027", remark="New ETA.", equipment=(), refs=()):
+    out = BytesIO()
+    canvas = Canvas(out)
+    for rows in [
+        [f"Date: {issued}", "Our reference: TEST27", f"Your reference: RPC #{rpc} Itasca",
+         "Booking confirmation", *(["Remark", remark] if remark else []), "Cargo Parties",
+         "General information", *refs, "Carrier: Yang Ming (Netherlands)", "B.V. - YMLU",
+         "Routing information", "Departure: 23 Jan 2027 17:00 Rotterdam, NL",
+         f"Arrival: {arrival} Norfolk, US", "Place of delivery: - Chicago, US"],
+        ["Pick-up", *equipment, "Date: 14 Jan 2027 09:00", f"Reference(s): RPC #{pickup or rpc}"],
+    ]:
+        for i, row in enumerate(rows):
+            canvas.drawString(50, 760 - i*20, row)
+        canvas.showPage()
+    canvas.save()
+    return SimpleUploadedFile("sample.pdf", out.getvalue(), content_type="application/pdf")
+
+
+class BookingTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(username="RetrieverPackaging")
+        self.company = Company.objects.create(owner=self.user, name="Sample")
+        self.order = OrderContainer.objects.create(company=self.company, rpc_number="RPC #6415",
+            customer_name="Sample", notes="Keep", estimated_delivery_date=date(2027, 2, 20),
+            status="Booked", tracker_checked=True)
+        self.client.force_login(self.user)
+
+    def send(self, *files):
+        return self.client.post(reverse("booking_upload"), {"confirmations": list(files)}, follow=True)
+
+    def test_pdf_and_persistent_review(self):
+        other = OrderContainer.objects.create(company=self.company, rpc_number="64150", customer_name="Other")
+        page = self.send(pdf(), SimpleUploadedFile("invalid.pdf", b"bad"))
+        self.assertContains(page, "invalid.pdf skipped")
+        self.assertContains(page, "Mark reviewed")
+        self.assertEqual([x.pk for x in page.context["containers"]], [self.order.pk])
+        self.order.refresh_from_db()
+        o = self.order
+        self.assertEqual((o.loading_date, o.etd, o.eta, o.eta_city),
+            (date(2027,1,14), date(2027,1,23), date(2027,2,11), "Norfolk"))
+        self.assertEqual((o.carrier, o.shipping_line_id), ("Yang Ming", "0019"))
+        self.assertEqual(o.notes, f"Keep\n[{timezone.localdate()}] TEST27 — New ETA.")
+        self.assertEqual((o.status, o.estimated_delivery_date, o.tracker_checked), ("Booking Confirmed", date(2027,2,20), True))
+        other.save()
+        page = self.client.get(reverse("order_tracker"), {"sort":"booking"})
+        self.assertEqual([x.pk for x in page.context["containers"]], [o.pk, other.pk])
+        self.client.post(reverse("booking_review", args=[o.pk]), {"revision": o.booking_imports.get().pk})
+        self.assertContains(self.send(pdf()), "already imported")
+        self.assertFalse(o.booking_imports.filter(reviewed_at=None).exists())
+        o.refresh_from_db()
+        self.assertEqual(o.notes.count("New ETA."), 1)
+
+    def test_revisions_and_stale_review(self):
+        self.send(pdf(remark=""))
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.notes, "Keep")
+        old = self.order.booking_imports.get()
+        self.send(pdf(issued="2026-12-23", arrival="12 Feb 2027"))
+        self.assertContains(self.send(pdf(issued="2026-12-21")), "newer confirmation")
+        self.client.post(reverse("booking_review", args=[self.order.pk]), {"revision": old.pk})
+        self.assertEqual(BookingImport.objects.filter(reviewed_at=None).count(), 2)
+
+    def test_unsafe_matches(self):
+        self.assertContains(self.send(pdf(pickup="6290")), "Conflicting RPC")
+        self.assertContains(self.send(pdf(), pdf()), "Multiple files")
+        self.assertContains(self.send(pdf(arrival="01 Jan 2027")), "sequence")
+        dup = OrderContainer.objects.create(company=self.company, rpc_number="6415", customer_name="Duplicate")
+        self.assertContains(self.send(pdf()), "multiple active")
+        dup.status="Delivered"
+        dup.save()
+        self.order.is_archived=True
+        self.order.save()
+        self.assertContains(self.send(pdf()), "no active match")
+        self.assertFalse(BookingImport.objects.exists())
+
+    def test_tenant_isolation(self):
+        other = get_user_model().objects.create_user(username="Other")
+        Company.objects.create(owner=other, name="Other")
+        self.client.force_login(other)
+        self.assertContains(self.send(pdf()), "no active match")
+        self.assertEqual(self.client.post(reverse("booking_review", args=[self.order.pk])).status_code,404)
+        for name in ("LemonadeStandEx", "admin"):
+            self.client.force_login(get_user_model().objects.create_user(username=name,is_superuser=name=="admin"))
+            self.assertEqual(self.send(pdf()).status_code, 403)
+        self.assertFalse(BookingImport.objects.exists())
+
+    def test_carrier_references_and_equipment(self):
+        self.order.status = "In transit"
+        self.order.save()
+        self.send(pdf(refs=["Mode: Ocean - FCL Carrier shipment number: TBRE0065200",
+                            "Incoterm: CFR MB/L number: YMJAT650101852", "HB/L number: HOUSE123"],
+                      equipment=["Container number(s): TCNU4848947", "Container number(s): tcnu 484894-7"]))
+        self.order.refresh_from_db()
+        o = self.order
+        self.assertEqual((o.booking_number, o.bill_of_lading_number, o.container_number, o.status),
+                         ("TBRE0065200", "YMJAT650101852", "TCNU4848947", "Booking Confirmed"))
+        self.assertIn("In transit", o.booking_imports.get().changes["Status"])
+
+    def test_missing_numbers_preserve_existing_and_already_confirmed(self):
+        o = self.order
+        o.status, o.booking_number, o.bill_of_lading_number, o.container_number = (
+            "Booking confirmed", "ABC", "MASTER", "TCNU4848947")
+        o.save()
+        self.send(pdf(refs=["Carrier shipment number: -", "HB/L number: HOUSE"]))
+        o.refresh_from_db()
+        self.assertEqual((o.status, o.booking_number, o.bill_of_lading_number, o.container_number),
+                         ("Booking confirmed", "ABC", "MASTER", "TCNU4848947"))
+
+    def test_multiple_containers_need_manual_choice(self):
+        self.assertContains(self.send(pdf(equipment=["Container number(s): TCNU4848947, ABCU1234567"])),
+                            "Multiple containers")
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.container_number, "")
+        self.assertIn("ABCU1234567", self.order.booking_imports.get().changes["Container number"])
