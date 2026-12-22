@@ -125,3 +125,31 @@ class BookingTests(TestCase):
         self.order.refresh_from_db()
         self.assertEqual(self.order.container_number, "")
         self.assertIn("ABCU1234567", self.order.booking_imports.get().changes["Container number"])
+
+    def test_rpc_formats_and_location(self):
+        from .booking_import import rpc_matches
+        data = {"rpc":"6290","reference_label":"Miami","fields":{"eta_city":"Miami"}}
+        for value in ("6290", "RPC #6290 Miami", "RPC#: 6290", "RPC Order #6290", "6290.0",
+                      "\u200b6290\u00a0", "RPC-6290", "6290 - Miami", "6290 (Miami)"):
+            self.assertTrue(rpc_matches(value, data), value)
+        for value in ("16290", "62901", "PO 6290", "6290-1", "6290 / 6291", "6290A", "6290 Dallas"):
+            self.assertFalse(rpc_matches(value, data), value)
+
+    def test_reference_location_can_differ_from_port(self):
+        self.order.rpc_number = "RPC #6415 Itasca"
+        self.order.save()
+        self.assertContains(self.send(pdf()), "RPC #6415 updated")
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.eta_city, "Norfolk")
+
+    def test_delivery_conflict_preserves_order(self):
+        self.order.actual_delivery_date = date(2026, 1, 1)
+        self.order.save()
+        self.assertContains(self.send(pdf()), "actual delivery date or delivered")
+        self.assertFalse(BookingImport.objects.exists())
+
+    def test_formatted_duplicate_is_ambiguous(self):
+        OrderContainer.objects.create(company=self.company, rpc_number="6415 Itasca", customer_name="Other")
+        self.assertContains(self.send(pdf()), "multiple active matches")
+        self.assertFalse(BookingImport.objects.exists())
+
