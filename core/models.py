@@ -1295,3 +1295,22 @@ class IndustryRelationshipEdge(models.Model):
 
 
 
+
+
+class BookingImport(models.Model):
+    """One parsed confirmation per revision. The uploaded PDF is not retained."""
+    container = models.ForeignKey(OrderContainer, on_delete=models.CASCADE, related_name="booking_imports")
+    reference = models.CharField(max_length=64)
+    issued = models.DateField()
+    imported_at = models.DateTimeField(auto_now_add=True)
+    fingerprint = models.CharField(max_length=64)
+    changes = models.JSONField(default=dict)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["container", "fingerprint"], name="unique_container_booking_revision"),
+        ]
+
+
+
