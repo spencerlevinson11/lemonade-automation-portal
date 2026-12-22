@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 from django.db import transaction
 
 from ..models import Company, OrderContainer, OrderContainerLine
-from ..rpc_generation import BUCKET_FIELD_MAP, PER_PALLET
+from ..rpc_generation import BUCKET_FIELD_MAP, PER_PALLET, rpc_pack_sizes
 
 
 CONTACT_TO_OWNER = {
@@ -118,6 +118,7 @@ def upsert_container_from_rpc_order(
     # identity so two classic variants can both display as "10 liter wide classic"
     # without losing their different 2520/2660/2800 pack sizes.
     desired: Dict[tuple[str, int], int] = {}
+    selected = []
     for field_name, bucket_name in BUCKET_FIELD_MAP.items():
         pallets = rpc_data.get(field_name) or 0
         try:
@@ -127,7 +128,11 @@ def upsert_container_from_rpc_order(
         if pallets_int <= 0:
             continue
 
-        units = int(PER_PALLET.get(bucket_name, 0) or 0)
+        selected.append((bucket_name, pallets_int))
+
+    pack_sizes = rpc_pack_sizes({name for name, _ in selected})
+    for bucket_name, pallets_int in selected:
+        units = int(pack_sizes.get(bucket_name, 0) or 0)
         tracker_name = order_tracker_bucket_description(bucket_name, customer_name)
         key = (tracker_name, units)
         desired[key] = desired.get(key, 0) + pallets_int
@@ -150,7 +155,10 @@ def upsert_container_from_rpc_order(
             normalized_candidate_name = order_tracker_bucket_description(
                 candidate_name, customer_name
             )
-            if normalized_candidate_name == tracker_name and int(candidate.units_per_pallet or 0) == units:
+            # Reuse the line when Amalia lids are added or removed so its mould number survives.
+            if normalized_candidate_name == tracker_name and (
+                int(candidate.units_per_pallet or 0) == units or tracker_name == "Amalia Black Buckets"
+            ):
                 line = candidate
                 break
 
