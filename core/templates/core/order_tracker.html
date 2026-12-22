@@ -486,7 +486,7 @@
       <aside class="card side">
         <div class="overview-title">
           <h2 id="overviewLabel">Order overview</h2>
-          <a href="#orderList">{{ containers|length }} active{% if q or assigned_to or status %} · filtered{% endif %}</a>
+          <a href="#orderList">{{ containers|length }} active{% if q or assigned_to or status or booking_only %} · filtered{% endif %}</a>
         </div>
         <ul class="counts" aria-labelledby="overviewLabel"></ul>
         <div class="sync-title"><h2>JSONCargo</h2><span class="muted">Sync scope</span></div>
@@ -529,6 +529,9 @@
         {% if demo_mode %}<div class="tools"><form method="post" action="{% url 'order_tracker_demo_action' %}">{% csrf_token %}<input type="hidden" name="action" value="refresh"><button class="btn" type="submit">Refresh displayed data</button></form> <form method="post" action="{% url 'order_tracker_demo_action' %}">{% csrf_token %}<input type="hidden" name="action" value="reset"><button class="btn" type="submit">Reset demo edits</button></form></div>{% endif %}
       </aside>
     </div>
+    {% if booking_enabled %}
+      {% include "core/booking_upload.html" %}
+    {% endif %}
     <section id="orderList">
       <div class="list-head"><h2>Active Orders <small>{{ containers|length }}</small></h2>
         <details class="manage"><summary class="btn">Manage orders ⌄</summary>
@@ -549,7 +552,9 @@
         </form>{% endif %}{% endif %}</div>
         </details>
       </div>
-            <form method="get">
+      <form method="get">
+        {% if booking_only %}<input type="hidden" name="booking_review" value="1">{% endif %}
+        {% if sort == "booking" %}<input type="hidden" name="sort" value="booking">{% endif %}
         <div class="row">
           <div class="field">
             <label>Search</label>
@@ -586,40 +591,40 @@
           <tr>
             <th class="tracker-check-cell" title="Updated?">Check</th>
             <th>
-              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}&sort=customer&dir={% if sort == 'customer' and dir == 'asc' %}desc{% else %}asc{% endif %}">
+              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}{% if booking_only %}&booking_review=1{% endif %}&sort=customer&dir={% if sort == 'customer' and dir == 'asc' %}desc{% else %}asc{% endif %}">
                 Customer
               </a>
               /
-              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}&sort=location&dir={% if sort == 'location' and dir == 'asc' %}desc{% else %}asc{% endif %}">
+              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}{% if booking_only %}&booking_review=1{% endif %}&sort=location&dir={% if sort == 'location' and dir == 'asc' %}desc{% else %}asc{% endif %}">
                 Location
               </a>
             </th>
             <th>PO#</th>
             <th>
-              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}&sort=requested&dir={% if sort == 'requested' and dir == 'asc' %}desc{% else %}asc{% endif %}">
+              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}{% if booking_only %}&booking_review=1{% endif %}&sort=requested&dir={% if sort == 'requested' and dir == 'asc' %}desc{% else %}asc{% endif %}">
                 Requested
               </a>
             </th>
             <th>
-              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}&sort=assigned_to&dir={% if sort == 'assigned_to' and dir == 'asc' %}desc{% else %}asc{% endif %}">
+              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}{% if booking_only %}&booking_review=1{% endif %}&sort=assigned_to&dir={% if sort == 'assigned_to' and dir == 'asc' %}desc{% else %}asc{% endif %}">
                 Owner
               </a>
             </th>
             <th>Status</th>
             <th>
-              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}&sort=loading&dir={% if sort == 'loading' and dir == 'asc' %}desc{% else %}asc{% endif %}">
+              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}{% if booking_only %}&booking_review=1{% endif %}&sort=loading&dir={% if sort == 'loading' and dir == 'asc' %}desc{% else %}asc{% endif %}">
                 Loading
               </a>
             </th>
             <th>ETD</th>
             <th>
-              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}&sort=eta&dir={% if sort == 'eta' and dir == 'asc' %}desc{% else %}asc{% endif %}">
+              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}{% if booking_only %}&booking_review=1{% endif %}&sort=eta&dir={% if sort == 'eta' and dir == 'asc' %}desc{% else %}asc{% endif %}">
                 Manual ETA
               </a>
             </th>
             <th>JSONCargo ETA</th>
             <th>
-              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}&sort=est_delivery&dir={% if sort == 'est_delivery' and dir == 'asc' %}desc{% else %}asc{% endif %}">
+              <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&assigned_to={{ assigned_to|urlencode }}{% if booking_only %}&booking_review=1{% endif %}&sort=est_delivery&dir={% if sort == 'est_delivery' and dir == 'asc' %}desc{% else %}asc{% endif %}">
                 Est. Delivery
               </a>
             </th>
@@ -661,6 +666,24 @@
                     {% for tag in c.tags.all %}
                       <span class="badge" style="background: {{ tag.color }}; border-color: {{ tag.color }}; color: #fff;">{{ tag.name }}</span>
                     {% endfor %}
+                  </div>
+                {% endif %}
+                {% if booking_enabled and c.pending_bookings %}
+                  <div class="booking-notice">
+                    <strong>Booking review</strong>
+                    {% for booking in c.pending_bookings %}
+                      <details>
+                        <summary>{{ booking.reference }} · {{ booking.imported_at|date:"M j" }}</summary>
+                        {% for label,value in booking.changes.items %}
+                          <div><b>{{ label }}</b> {{ value }}</div>
+                        {% endfor %}
+                      </details>
+                    {% endfor %}
+                    <form method="post" action="{% url 'booking_review' c.pk %}" class="review-booking">
+                      {% csrf_token %}
+                      <input type="hidden" name="revision" value="{{ c.pending_bookings.0.pk }}">
+                      <button class="btn" type="submit">Mark reviewed</button>
+                    </form>
                   </div>
                 {% endif %}
                 <div class="muted order-meta">
