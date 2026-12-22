@@ -19,3 +19,4 @@ yfinance>=0.2.54
 matplotlib>=3.8.0
 
 reportlab>=4.2,<5
+pypdf==6.21.4
