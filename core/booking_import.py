@@ -4,6 +4,7 @@ from datetime import date, datetime
 from hashlib import sha256
 import json
 import re
+import unicodedata
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -74,7 +75,8 @@ def parse(text):
     text = "\n".join(" ".join(row.split()) for row in text.splitlines() if row.strip())
     issued = one(r"\bDate: (\d{4}-\d\d-\d\d)$", text, "issue date")[1]
     reference = one(r"^Our reference: ([A-Za-z0-9_-]{1,64})$", text, "booking reference")[1]
-    rpc = one(r"^Your reference: " + RPC, text, "header RPC")[1]
+    header = one(r"^Your reference: " + RPC + r"(.*)$", text, "header RPC")
+    rpc = header[1]
     if set(re.findall(RPC, text, re.I | re.M)) != {rpc}:
         raise Skip("Conflicting RPC numbers.")
     top = one(r"^Booking confirmation\n([\s\S]*?)^Cargo(?: Parties)?$", text, "confirmation header")[1].strip()
@@ -105,7 +107,7 @@ def parse(text):
     if not loading <= etd <= eta:
         raise Skip("Check the sequence of loading, departure and arrival dates.")
     ids, numbers = identifiers(general[1], route)
-    return dict(container_numbers=numbers, rpc=rpc, reference=reference, issued=issued, remark=remark,
+    return dict(reference_label=header[2].strip(), container_numbers=numbers, rpc=rpc, reference=reference, issued=issued, remark=remark,
                 fields=dict(loading_date=loading, etd=etd, eta=eta, eta_city=arrival[2].strip(),
                             shipping_line_id=sid, carrier=carrier, **ids))
 
@@ -140,15 +142,60 @@ def active(company):
         actual_delivery_date__isnull=True).exclude(status__iregex=r"^\s*delivered\s*$")
 
 
+def clean_reference(value):
+    text = unicodedata.normalize("NFKC", value or "")
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    return " ".join(text.casefold().split())
+
+
+def rpc_matches(value, data):
+    """Compare whole IDs, allowing a location from the confirmation, never a substring."""
+    text = clean_reference(value)
+    match = re.fullmatch(
+        r"(?:rpc(?:\s+(?:order|number|no\.?))?)?[\s#:.‐‑–—-]*"
+        r"([0-9]+)(?:\.0+)?(?:[\s,:‐‑–—-]+(.+))?", text)
+    if not match or match[1] != data["rpc"]:
+        return False
+    if not match[2]:
+        return True
+    label = match[2].strip(" ()")
+    return not any(c.isdigit() for c in label) and label in {
+        clean_reference(data.get("reference_label")), clean_reference(data["fields"]["eta_city"])
+    }
+
+
+def find_order(company, data):
+    rpc = data["rpc"]
+    # Use the same non-archived, non-delivered pool as the dashboard. Python
+    # handles Unicode consistently across PostgreSQL and SQLite. Lock only hits.
+    pool = OrderContainer.objects.filter(company=company, is_archived=False).exclude(
+        status__iexact="delivered").order_by("pk")
+    ids = [pk for pk, value in pool.values_list("pk", "rpc_number") if rpc_matches(value, data)]
+    if not ids:
+        closed = OrderContainer.objects.filter(company=company).exclude(pk__in=pool).filter(
+            rpc_number__contains=rpc).values_list("rpc_number", flat=True)
+        if any(rpc_matches(value, data) for value in closed):
+            raise Skip(f"RPC #{rpc} — no active match. Found only delivered or archived orders.")
+        raise Skip(f"RPC #{rpc} — no active match. Check the RPC number field in {company.name}. "
+                   f"Use {rpc} alone if this is the correct shipment.")
+    if len(ids) > 1:
+        raise Skip(f"RPC #{rpc} — multiple active matches. Check for duplicate RPCs.")
+    order = pool.select_for_update().filter(pk=ids[0]).first()
+    if not order or not rpc_matches(order.rpc_number, data):
+        raise Skip(f"RPC #{rpc} — order changed. Refresh and retry.")
+    if order.actual_delivery_date or order.status.strip().casefold() == "delivered":
+        raise Skip(f"RPC #{rpc} — found the order, but it has an actual delivery date or delivered "
+                   "status. Check both fields before importing.")
+    return order
+
+
 @transaction.atomic
 def apply_booking(company, data):
     rpc = data["rpc"]
-    pattern = r"^\s*(?:RPC\s*)?#?\s*" + re.escape(rpc) + r"\s*$"
-    matches = list(active(company).select_for_update().filter(rpc_number__iregex=pattern).order_by("pk")[:2])
-    if len(matches) != 1:
-        raise Skip(f"RPC #{rpc} — " + ("multiple active matches." if matches else "no active match."))
-    order = matches[0]
-    digest = sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
+    order = find_order(company, data)
+    # Keep fingerprints compatible with confirmations imported before this fix.
+    revision = {k: v for k, v in data.items() if k != "reference_label"}
+    digest = sha256(json.dumps(revision, sort_keys=True, default=str).encode()).hexdigest()
     history = order.booking_imports
     if history.filter(fingerprint=digest).exists():
         raise Skip(f"RPC #{rpc} — already imported.")
@@ -228,3 +275,4 @@ def review(request, pk):
     else:
         messages.error(request, "The booking changed or was already reviewed. Check the current order.")
     return redirect(reverse("order_tracker") + "?booking_review=1#orderList")
+
