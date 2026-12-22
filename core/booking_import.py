@@ -16,7 +16,6 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .demo_tracker import is_demo_user
-from .services.status_filter import normalize_status
 from .models import BookingImport, Company, OrderContainer, JSONCARGO_SHIPPING_LINE_CHOICES
 
 DAY = r"\d{1,2} [A-Za-z]{3} \d{4}"
@@ -203,8 +202,11 @@ def apply_booking(company, data):
         raise Skip(f"RPC #{rpc} — a newer confirmation has already been imported.")
     changes = {}
     fields = data["fields"].copy()
-    if normalize_status(order.status) != "bookingconfirmed":
-        fields["status"] = "Booking Confirmed"
+    # Keep the original status untouched, including punctuation and any transit notes.
+    status_text = clean_reference(order.status)
+    in_transit = re.search(r"(?<![^\W_])in[\W_]*transit(?![^\W_])", status_text)
+    if not in_transit and order.status != "booking confirmed":
+        fields["status"] = "booking confirmed"
     for key, label in FIELDS.items():
         old = getattr(order, key)
         if key not in fields:
