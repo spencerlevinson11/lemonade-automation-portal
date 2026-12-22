@@ -3,6 +3,7 @@ from django.urls import path
 from django.contrib.auth import views as auth_views
 
 from core import views as core_views
+from core import booking_import
 # Import demo views only when the demo endpoint is actually requested.
 # This avoids eager model/service imports while Django initializes URL routing.
 def demo_tracker_edit(request, pk):
@@ -20,6 +21,8 @@ from core.generate_new_order import generate_new_order_view
 from core.tracker_analytics_views import order_tracker_analytics_view
 
 urlpatterns = [
+    path("automations/orders/bookings/", booking_import.upload, name="booking_upload"),
+    path("automations/orders/bookings/<int:pk>/review/", booking_import.review, name="booking_review"),
     path('automations/generate-new-order/', generate_new_order_view, name='generate_new_order'),
     path('automations/orders/demo/archived/', __import__('core.demo_tracker', fromlist=['demo_archived_orders']).demo_archived_orders, name='order_tracker_demo_archived'),
     path('automations/orders/demo/archive/<int:pk>/', __import__('core.demo_tracker', fromlist=['demo_archive_action']).demo_archive_action, name='order_tracker_demo_archive'),
@@ -258,8 +261,6 @@ if hasattr(core_views, "bucket_projections_view") and hasattr(core_views, "bucke
             name="bucket_adjustments_export",
         ),
     ]
-
-
 
 
 
