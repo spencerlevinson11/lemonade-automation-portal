@@ -53,7 +53,7 @@ class BookingTests(TestCase):
             (date(2027,1,14), date(2027,1,23), date(2027,2,11), "Norfolk"))
         self.assertEqual((o.carrier, o.shipping_line_id), ("Yang Ming", "0019"))
         self.assertEqual(o.notes, f"Keep\n[{timezone.localdate()}] TEST27 — New ETA.")
-        self.assertEqual((o.status, o.estimated_delivery_date, o.tracker_checked), ("Booking Confirmed", date(2027,2,20), True))
+        self.assertEqual((o.status, o.estimated_delivery_date, o.tracker_checked), ("booking confirmed", date(2027,2,20), True))
         other.save()
         page = self.client.get(reverse("order_tracker"), {"sort":"booking"})
         self.assertEqual([x.pk for x in page.context["containers"]], [o.pk, other.pk])
@@ -106,10 +106,10 @@ class BookingTests(TestCase):
         self.order.refresh_from_db()
         o = self.order
         self.assertEqual((o.booking_number, o.bill_of_lading_number, o.container_number, o.status),
-                         ("TBRE0065200", "YMJAT650101852", "TCNU4848947", "Booking Confirmed"))
-        self.assertIn("In transit", o.booking_imports.get().changes["Status"])
+                         ("TBRE0065200", "YMJAT650101852", "TCNU4848947", "In transit"))
+        self.assertEqual("In transit", o.booking_imports.get().changes["Status"])
 
-    def test_missing_numbers_preserve_existing_and_already_confirmed(self):
+    def test_missing_numbers_preserve_existing_and_normalize_confirmed_case(self):
         o = self.order
         o.status, o.booking_number, o.bill_of_lading_number, o.container_number = (
             "Booking confirmed", "ABC", "MASTER", "TCNU4848947")
@@ -117,7 +117,7 @@ class BookingTests(TestCase):
         self.send(pdf(refs=["Carrier shipment number: -", "HB/L number: HOUSE"]))
         o.refresh_from_db()
         self.assertEqual((o.status, o.booking_number, o.bill_of_lading_number, o.container_number),
-                         ("Booking confirmed", "ABC", "MASTER", "TCNU4848947"))
+                         ("booking confirmed", "ABC", "MASTER", "TCNU4848947"))
 
     def test_multiple_containers_need_manual_choice(self):
         self.assertContains(self.send(pdf(equipment=["Container number(s): TCNU4848947, ABCU1234567"])),
@@ -153,3 +153,16 @@ class BookingTests(TestCase):
         self.assertContains(self.send(pdf()), "multiple active matches")
         self.assertFalse(BookingImport.objects.exists())
 
+
+    def test_transit_status_preserved_during_booking_update(self):
+        for i, status in enumerate(("in transit", "IN-TRANSIT", "In_Transit", "in/transit",
+                                    "InTransit", " In  Transit ", "in–transit", "In transit - delayed")):
+            with self.subTest(status=status):
+                rpc = str(7200 + i)
+                order = OrderContainer.objects.create(company=self.company, rpc_number=rpc,
+                    customer_name="Test", status=status)
+                self.send(pdf(rpc=rpc))
+                order.refresh_from_db()
+                self.assertEqual(order.status, status)
+                self.assertEqual(order.eta_city, "Norfolk")
+                self.assertEqual(order.booking_imports.get(reviewed_at=None).changes["Status"], status)
