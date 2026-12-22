@@ -201,6 +201,15 @@ def format_date_info(date_val):
     return str(date_val).strip() if date_val else "asap"
 
 
+def rpc_pack_sizes(items):
+    """Choose units per pallet for one order without changing pricing defaults."""
+    if "Amalia Black Buckets" in items and not (
+        "Amalia Black Lids" in items or "Amalia White Lids" in items
+    ):
+        return {**PER_PALLET, "Amalia Black Buckets": 1360}
+    return PER_PALLET
+
+
 def write_rpc(containers, cap, po, rpc_info, nld_val, delivery_val, address_lines):
     """
     Mirrors your original write_rpc layout:
@@ -214,6 +223,7 @@ def write_rpc(containers, cap, po, rpc_info, nld_val, delivery_val, address_line
     nld_text = format_date_info(nld_val)
     delivery_text = format_date_info(delivery_val)
 
+    pack_sizes = rpc_pack_sizes({p["Bucket Type"] for cont in containers for p in cont})
     for idx, cont in enumerate(containers, start=1):
         wb = load_workbook(TEMPLATE_PATH)
         ws = wb.active
@@ -250,7 +260,7 @@ def write_rpc(containers, cap, po, rpc_info, nld_val, delivery_val, address_line
             ws[f"A{row}"].value = qty
             ws[f"A{row}"].alignment = Alignment(horizontal="right")
             ws[f"B{row}"].value = "100 x 120"
-            ws[f"C{row}"].value = PER_PALLET.get(name, "")
+            ws[f"C{row}"].value = pack_sizes.get(name, "")
             ws[f"D{row}"].value = name
             name_l = (name or "").lower()
             if "white" in name_l:
@@ -260,7 +270,7 @@ def write_rpc(containers, cap, po, rpc_info, nld_val, delivery_val, address_line
             else:
                 ws[f"E{row}"].value = "Zwart"
             ws[f"F{row}"].value = ARTICLE_MAP.get(name, "")
-            ws[f"G{row}"].value = qty * PER_PALLET.get(name, 0)
+            ws[f"G{row}"].value = qty * pack_sizes.get(name, 0)
 
             for col in "ABCDEFG":
                 ws[f"{col}{row}"].alignment = Alignment(
@@ -276,7 +286,7 @@ def write_rpc(containers, cap, po, rpc_info, nld_val, delivery_val, address_line
 
         total_row = row
         total_pieces_value = sum(
-            qty * PER_PALLET.get(name, 0) for name, qty in counts.items()
+            qty * pack_sizes.get(name, 0) for name, qty in counts.items()
         )
 
         ws[f"G{total_row}"].value = total_pieces_value
@@ -439,6 +449,9 @@ Bensenville, IL, 60106<br>
     email_status = " ".join(status_parts) if status_parts else "No email was sent."
 
     return files, email_status
+
+
+
 
 
 
