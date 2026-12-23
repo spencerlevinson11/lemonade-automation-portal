@@ -486,6 +486,13 @@ class OrderContainer(models.Model):
     class Meta:
         ordering = ["-updated_at", "-created_at"]
 
+    @property
+    def carrier_display(self):
+        """Prefer the selected line even before a container is assigned."""
+        if self.shipping_line_id in JSONCARGO_SHIPPING_LINE_PARAM_BY_ID:
+            return self.get_shipping_line_id_display().split(" (")[0]
+        return self.carrier or ""
+
     def jsoncargo_shipping_line_param(self) -> str | None:
         """Return the JSONCargo `shipping_line` query param value for this order.
 
@@ -1311,6 +1318,8 @@ class BookingImport(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["container", "fingerprint"], name="unique_container_booking_revision"),
         ]
+
+
 
 
 
