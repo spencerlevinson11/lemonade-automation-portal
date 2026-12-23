@@ -83,12 +83,17 @@ def parse(text):
     if top:
         remark = one(r"\ARemarks?:?\s*([\s\S]*)\Z", top, "remark")[1].strip()
     general = one(r"^General information\n([\s\S]+?)^Routing information$", text, "general information")
-    line = one(r"^Carrier: (.+)$", general[1], "carrier")[1]
+    # Match only a labeled carrier, never the vessel, B/L or container prefix.
+    lines = re.findall(r"^Carrier *: *(.*)$", general[1], re.I | re.M)
+    line = lines[0] if len(lines) == 1 else ""
+    if re.match(r"^(?:OOCL|Orient Overseas Container Line)\b", line, re.I):
+        line = "COSCO"  # Use the existing COSCO shipping line (0017).
     matches = [(sid, label.split(" (")[0]) for sid, label in JSONCARGO_SHIPPING_LINE_CHOICES
                if sid and re.match(re.escape(label.split(" (")[0]) + r"\b", line, re.I)]
-    if len(matches) != 1:
-        raise Skip("Carrier not recognized. Check the shipping line manually.")
-    sid, carrier = matches[0]
+    carrier_fields = {}
+    if len(matches) == 1:
+        sid, carrier = matches[0]
+        carrier_fields = dict(shipping_line_id=sid, carrier=carrier)
     route = text[general.end():]
     if len(re.findall(r"^.*Reference\(s\): RPC", route, re.M | re.I)) != 1:
         raise Skip("Expected one pickup reference.")
@@ -108,7 +113,7 @@ def parse(text):
     ids, numbers = identifiers(general[1], route)
     return dict(reference_label=header[2].strip(), container_numbers=numbers, rpc=rpc, reference=reference, issued=issued, remark=remark,
                 fields=dict(loading_date=loading, etd=etd, eta=eta, eta_city=arrival[2].strip(),
-                            shipping_line_id=sid, carrier=carrier, **ids))
+                            **carrier_fields, **ids))
 
 
 def read_confirmation(upload):
@@ -208,17 +213,17 @@ def apply_booking(company, data):
     if not in_transit and order.status != "booking confirmed":
         fields["status"] = "booking confirmed"
     for key, label in FIELDS.items():
-        old = getattr(order, key)
+        old = order.carrier_display if key == "carrier" else getattr(order, key)
         if key not in fields:
             if key == "container_number" and data["container_numbers"]:
                 changes[label] = "Multiple numbers. Choose manually: " + ", ".join(data["container_numbers"])
+            elif key == "carrier":
+                changes[label] = "Missing or unrecognized. " + (f"Kept {old}." if old else "Select manually.")
             elif key == "status":
                 changes[label] = old
             else:
                 changes[label] = f"Not listed · kept {old or '—'}"
             continue
-        if key == "carrier" and order.shipping_line_id:
-            old = order.get_shipping_line_id_display().split(" (")[0]
         changes[label] = f"{old or '—'} → {fields[key]}" if old != fields[key] else str(fields[key])
     if data["remark"]:
         note = f"[{timezone.localdate()}] {data['reference']} — {data['remark']}"
@@ -233,6 +238,8 @@ def apply_booking(company, data):
         receipt += " · Multiple containers. Check the number manually."
     elif not data["container_numbers"]:
         receipt += " · No container number found. Existing value retained."
+    if "carrier" not in fields:
+        receipt += " · Carrier missing or unrecognized. Check shipping line."
     return receipt
 
 
