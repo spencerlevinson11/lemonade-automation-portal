@@ -152,41 +152,63 @@ def clean_reference(value):
     return " ".join(text.casefold().split())
 
 
-def rpc_matches(value, data):
-    """Compare whole IDs, allowing a location from the confirmation, never a substring."""
-    text = clean_reference(value)
+def split_rpc(value):
+    """Read a complete leading RPC ID, never a PO, substring or split shipment."""
     match = re.fullmatch(
         r"(?:rpc(?:\s+(?:order|number|no\.?))?)?[\s#:.‐‑–—-]*"
-        r"([0-9]+)(?:\.0+)?(?:[\s,:‐‑–—-]+(.+))?", text)
-    if not match or match[1] != data["rpc"]:
+        r"([0-9]+)(?:\.0+)?(?:[\s,:_‐‑–—-]+(.+)|(\(.+\)))?",
+        clean_reference(value))
+    if not match:
+        return "", ""
+    return match[1], (match[2] or match[3] or "").strip(" ()")
+
+
+def city_key(label):
+    # The forwarder may spell a doubled letter only once (Coppel / Coppell).
+    # Apply this to city text only, never to the digits of a shipment number.
+    return re.sub(r"([a-z])\1+", r"\1", "".join(c for c in label if c.isalpha()))
+
+
+def rpc_matches(value, data):
+    number, label = split_rpc(value)
+    if number != data["rpc"]:
         return False
-    if not match[2]:
+    if not label:
         return True
-    label = match[2].strip(" ()")
-    return not any(c.isdigit() for c in label) and label in {
-        clean_reference(data.get("reference_label")), clean_reference(data["fields"]["eta_city"])
-    }
+    # Allow a state abbreviation and optional ZIP following a city. Never
+    # interpret a second RPC, e.g. 6316-6317, as a location.
+    labels = [label]
+    state = re.fullmatch(r"(.+?)[,\s]+[a-z]{2}(?:\s+\d{5}(?:-\d{4})?)?", label)
+    if state:
+        labels.append(state[1])
+    expected = {city_key(clean_reference(place)) for place in
+                (data.get("reference_label"), data["fields"]["eta_city"]) if place}
+    return any(city_key(city) and city_key(city) in expected
+               for city in labels if not any(c.isdigit() for c in city))
 
 
 def find_order(company, data):
     rpc = data["rpc"]
-    # Use the same non-archived, non-delivered pool as the dashboard. Python
-    # handles Unicode consistently across PostgreSQL and SQLite. Lock only hits.
+    # Identify numeric duplicates BEFORE checking the city. A location must
+    # never decide between two active shipments with the same RPC number.
     pool = OrderContainer.objects.filter(company=company, is_archived=False).exclude(
         status__iexact="delivered").order_by("pk")
-    ids = [pk for pk, value in pool.values_list("pk", "rpc_number") if rpc_matches(value, data)]
+    ids = [pk for pk, value in pool.values_list("pk", "rpc_number") if split_rpc(value)[0] == rpc]
     if not ids:
         closed = OrderContainer.objects.filter(company=company).exclude(pk__in=pool).filter(
             rpc_number__contains=rpc).values_list("rpc_number", flat=True)
-        if any(rpc_matches(value, data) for value in closed):
+        if any(split_rpc(value)[0] == rpc for value in closed):
             raise Skip(f"RPC #{rpc} — no active match. Found only delivered or archived orders.")
-        raise Skip(f"RPC #{rpc} — no active match. Check the RPC number field in {company.name}. "
-                   f"Use {rpc} alone if this is the correct shipment.")
+        raise Skip(f"RPC #{rpc} — no active match in {company.name}. Check the RPC number field "
+                   "and the signed-in account. PO numbers are not used.")
     if len(ids) > 1:
         raise Skip(f"RPC #{rpc} — multiple active matches. Check for duplicate RPCs.")
     order = pool.select_for_update().filter(pk=ids[0]).first()
-    if not order or not rpc_matches(order.rpc_number, data):
+    if not order or split_rpc(order.rpc_number)[0] != rpc:
         raise Skip(f"RPC #{rpc} — order changed. Refresh and retry.")
+    if not rpc_matches(order.rpc_number, data):
+        raise Skip(f"RPC #{rpc} — check the RPC field. Tracker: {order.rpc_number!r}. "
+                   f"Booking: {rpc} {data.get('reference_label', '')}. No changes made.")
     if order.actual_delivery_date or order.status.strip().casefold() == "delivered":
         raise Skip(f"RPC #{rpc} — found the order, but it has an actual delivery date or delivered "
                    "status. Check both fields before importing.")
@@ -284,4 +306,5 @@ def review(request, pk):
     else:
         messages.error(request, "The booking changed or was already reviewed. Check the current order.")
     return redirect(reverse("order_tracker") + "?booking_review=1#orderList")
+
 
