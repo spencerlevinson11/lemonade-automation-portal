@@ -11,13 +11,13 @@ from reportlab.pdfgen.canvas import Canvas
 from .models import BookingImport, Company, OrderContainer
 
 
-def pdf(rpc="6415", issued="2026-12-22", pickup=None, arrival="11 Feb 2027", remark="New ETA.", equipment=(), refs=()):
+def pdf(rpc="6415", issued="2026-12-22", pickup=None, arrival="11 Feb 2027", remark="New ETA.", equipment=(), refs=(), carrier="Yang Ming (Netherlands)"):
     out = BytesIO()
     canvas = Canvas(out)
     for rows in [
         [f"Date: {issued}", "Our reference: TEST27", f"Your reference: RPC #{rpc} Itasca",
          "Booking confirmation", *(["Remark", remark] if remark else []), "Cargo Parties",
-         "General information", *refs, "Carrier: Yang Ming (Netherlands)", "B.V. - YMLU",
+         "General information", *refs, *([f"Carrier: {carrier}"] if carrier is not None else []), "B.V. - YMLU",
          "Routing information", "Departure: 23 Jan 2027 17:00 Rotterdam, NL",
          f"Arrival: {arrival} Norfolk, US", "Place of delivery: - Chicago, US"],
         ["Pick-up", *equipment, "Date: 14 Jan 2027 09:00", f"Reference(s): RPC #{pickup or rpc}"],
@@ -166,3 +166,74 @@ class BookingTests(TestCase):
                 self.assertEqual(order.status, status)
                 self.assertEqual(order.eta_city, "Norfolk")
                 self.assertEqual(order.booking_imports.get(reviewed_at=None).changes["Status"], status)
+
+    def test_oocl_three_page_booking(self):
+        out = BytesIO()
+        doc = Canvas(out)
+        for rows in (
+            ["Date: 2026-12-23", "Our reference: DINOE2700196", "Your reference: RPC #6403 Garland",
+             "Booking confirmation", "Cargo Parties", "General information",
+             "Mode: Ocean - FCL Carrier shipment number: 2348156420",
+             "Incoterm: DAP MB/L number: OOLU2348156420", "HB/L number: RSECOE2700196",
+             "Carrier: OOCL Netherlands", "Branch - OOLU", "Vessel: CMA CGM LAMARTINE",
+             "Routing information", "Departure: 24 Jan 2027 Rotterdam, NL",
+             "Arrival: 21 Feb 2027 Houston, US", "Pick-up terminal Delivery", "Garland, TX"],
+            ["Pick-up", "Date: 20 Jan 2027 08:00", "Reference(s): RPC #6403"],
+            ["Type Number Seal number Colli Volume Weight Description", "40' high cube 22 60m³ 11100kg"],
+        ):
+            for i, row in enumerate(rows):
+                doc.drawString(48, 760 - 20*i, row)
+            doc.showPage()
+        doc.save()
+        self.order.po_number = "6403"
+        self.order.save()
+        o = OrderContainer.objects.create(company=self.company, rpc_number="6403 Garland",
+            customer_name="Test", location_name="Garland", status="IN-TRANSIT", shipping_line_id="0019",
+            container_number="TCNU4848947", estimated_delivery_date=date(2027, 2, 25))
+        self.assertContains(self.send(SimpleUploadedFile("oocl.pdf", out.getvalue())), "RPC #6403 updated")
+        o.refresh_from_db()
+        self.assertEqual((o.carrier, o.shipping_line_id, o.jsoncargo_shipping_line_param()), ("COSCO", "0017", "COSCO"))
+        self.assertEqual((o.loading_date, o.etd, o.eta), (date(2027,1,20), date(2027,1,24), date(2027,2,21)))
+        self.assertEqual((o.eta_city, o.location_name), ("Houston", "Garland"))
+        self.assertEqual((o.booking_number, o.bill_of_lading_number), ("2348156420", "OOLU2348156420"))
+        self.assertEqual((o.status, o.container_number, o.estimated_delivery_date),
+                         ("IN-TRANSIT", "TCNU4848947", date(2027,2,25)))
+        self.assertTrue(o.booking_imports.filter(reviewed_at=None).exists())
+        self.assertFalse(self.order.booking_imports.exists())
+
+    def test_oocl_selects_cosco_with_and_without_container(self):
+        for i, equipment in enumerate(((), ("Container number(s): TCNU4848947",))):
+            rpc = str(8000 + i)
+            order = OrderContainer.objects.create(company=self.company, rpc_number=rpc, customer_name="Test")
+            page = self.send(pdf(rpc=rpc, equipment=equipment, carrier="OOCL Netherlands"))
+            order.refresh_from_db()
+            self.assertEqual(order.shipping_line_id, "0017")
+            self.assertEqual(order.container_number, "TCNU4848947" if equipment else "")
+            self.assertContains(page, "Carrier: COSCO")
+            editor = page.context["dashboard_editor"]
+            self.assertEqual(editor["rows"][str(order.pk)]["shipping_line_id"], "0017")
+            self.assertIn(("0017", "COSCO (0017)"), editor["carriers"])
+            self.assertNotIn("OOCL", dict(editor["carriers"]))
+            detail = self.client.get(reverse("order_container_edit", args=[order.pk]))
+            self.assertContains(detail, 'value="0017" selected')
+
+    def test_unknown_or_missing_carrier_imports_rest(self):
+        for i, line in enumerate(("Unlisted Line", None, "")):
+            rpc = str(8200 + i)
+            order = OrderContainer.objects.create(company=self.company, rpc_number=rpc, customer_name="Test")
+            page = self.send(pdf(rpc=rpc, carrier=line, refs=["Vessel: CMA CGM LAMARTINE"]))
+            self.assertContains(page, "Carrier missing or unrecognized")
+            order.refresh_from_db()
+            self.assertEqual((order.shipping_line_id, order.carrier), ("", ""))
+            self.assertEqual(order.eta_city, "Norfolk")
+            self.assertIn("Select manually", order.booking_imports.get().changes["Carrier"])
+
+    def test_unknown_carrier_preserves_existing_selection(self):
+        self.order.shipping_line_id = "0019"
+        self.order.save()
+        page = self.send(pdf(carrier="Unlisted Line"))
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.shipping_line_id, "0019")
+        self.assertContains(page, "Carrier: Yang Ming")
+        self.assertEqual(self.order.eta_city, "Norfolk")
+
