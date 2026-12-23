@@ -237,3 +237,45 @@ class BookingTests(TestCase):
         self.assertContains(page, "Carrier: Yang Ming")
         self.assertEqual(self.order.eta_city, "Norfolk")
 
+
+    def test_rolled_bookings_rpc_fields_only(self):
+        from .booking_import import apply_booking, parse
+        decoy = OrderContainer.objects.create(company=self.company, rpc_number="63160",
+            po_number="6316", customer_name="Other", notes="6356")
+        for rpc, label, stored, day, arrival, port in (
+            ("6316", "Coppel", "6316 Coppell", 6, 30, "Houston"),
+            ("6356", "Joliet", "6356 Joliet, IL 60436", 8, 24, "Norfolk"),
+        ):
+            order = OrderContainer.objects.create(company=self.company, rpc_number=stored,
+                customer_name="Sample", estimated_delivery_date=date(2027,1,27))
+            data = parse(f"""Date: 2026-12-23
+Our reference: TEST{rpc}
+Your reference: RPC #{rpc} {label}
+Booking confirmation
+Remark
+Booking rolled by carrier
+*NEW* loading date {day}-1-2027 09:00
+Cargo Parties
+General information
+Carrier: Maersk Line C/O - MAEU
+Routing information
+Departure: 11 Jan 2027 Rotterdam, NL
+Arrival: {arrival} Jan 2027 {port}, US
+Place of delivery: 31 Jan 2027 Chicago, US
+Pick-up
+Date: 0{day} Jan 2027 09:00
+Reference(s): RPC #{rpc}""")
+            apply_booking(self.company, data)
+            order.refresh_from_db()
+            self.assertEqual(order.loading_date, date(2027, 1, day))
+            self.assertEqual((order.eta_city, order.eta), (port, date(2027,1,arrival)))
+            self.assertEqual(order.estimated_delivery_date, date(2027,1,27))
+            self.assertIn("*NEW* loading date", order.notes)
+            self.assertTrue(order.booking_imports.filter(reviewed_at=None).exists())
+        self.assertFalse(decoy.booking_imports.exists())
+
+    def test_duplicate_number_different_cities_is_ambiguous(self):
+        OrderContainer.objects.create(company=self.company, rpc_number="6415 Dallas", customer_name="Other")
+        self.assertContains(self.send(pdf()), "multiple active matches")
+        self.assertFalse(BookingImport.objects.exists())
+
