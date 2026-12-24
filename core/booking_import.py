@@ -70,6 +70,31 @@ def identifiers(general, route):
     return fields, sorted(numbers)
 
 
+def pickup_date(text, route, rpc):
+    """Read only the pickup block, including the side-by-side terminal layout."""
+    heading = one(r"^(?:Pick-up terminal )?Pick-up$", route, "pickup section")
+    block = re.split(r"^(?:Drop-off terminal|Delivery|Type Number Seal number)\b",
+                     route[heading.end():], maxsplit=1, flags=re.M | re.I)[0]
+    date_line = one(r"\bDate: (" + DAY + ")" + TIME + r"(?= |$)", block, "pickup date")
+    # Terminal references may be booking numbers. Only explicit RPC/# labels
+    # in the pickup block can identify the shipment.
+    refs = re.findall(r"\bReference\(s\): *(?:RPC *#? *|# *)([0-9]+)(?= |$)",
+                      block, re.M | re.I)
+    if refs:
+        if refs != [rpc]:
+            raise Skip("Conflicting or ambiguous pickup RPC.")
+    else:
+        # Some confirmations omit the pickup reference completely. Require a
+        # second explicit RPC in the shipper details before using the date.
+        if re.search(r"\bReference\(s\):", block, re.I):
+            raise Skip("Unrecognized pickup reference.")
+        shipper = re.split(r"^General information$", text, maxsplit=1, flags=re.M | re.I)[0]
+        check = one(r"\bRef: *" + RPC, shipper, "shipper RPC for unreferenced pickup")
+        if check[1] != rpc:
+            raise Skip("Shipper RPC does not match.")
+    return date_line[1]
+
+
 def parse(text):
     text = "\n".join(" ".join(row.split()) for row in text.splitlines() if row.strip())
     issued = one(r"\bDate: (\d{4}-\d\d-\d\d)$", text, "issue date")[1]
@@ -95,16 +120,12 @@ def parse(text):
         sid, carrier = matches[0]
         carrier_fields = dict(shipping_line_id=sid, carrier=carrier)
     route = text[general.end():]
-    if len(re.findall(r"^.*Reference\(s\): RPC", route, re.M | re.I)) != 1:
-        raise Skip("Expected one pickup reference.")
-    pickup = one(r"\bDate: (" + DAY + ")" + TIME + r"\n(?:[^\n]*\n){0,2}?[^\n]*Reference\(s\): " + RPC, route, "pickup date and RPC")
-    if pickup[2] != rpc:
-        raise Skip("Pickup RPC does not match.")
+    pickup = pickup_date(text, route, rpc)
     departure = one(r"^Departure: (" + DAY + r")\b", route, "departure")
     arrival = one(r"^Arrival: (" + DAY + ")" + TIME + r" ([^,\n]{1,128}), [A-Z]{2}$", route, "arrival and city")
     try:
-        loading, etd, eta = [datetime.strptime(match[1], "%d %b %Y").date()
-                             for match in (pickup, departure, arrival)]
+        loading, etd, eta = [datetime.strptime(value, "%d %b %Y").date()
+                             for value in (pickup, departure[1], arrival[1])]
         issued = date.fromisoformat(issued)
     except ValueError:
         raise Skip("Invalid date.")
@@ -306,5 +327,4 @@ def review(request, pk):
     else:
         messages.error(request, "The booking changed or was already reviewed. Check the current order.")
     return redirect(reverse("order_tracker") + "?booking_review=1#orderList")
-
 
