@@ -279,3 +279,42 @@ Reference(s): RPC #{rpc}""")
         self.assertContains(self.send(pdf()), "multiple active matches")
         self.assertFalse(BookingImport.objects.exists())
 
+
+    def test_evergreen_pickup_variants(self):
+        from .booking_import import parse, Skip
+        template = """Date: 2026-12-24
+Our reference: TEST27
+Your reference: RPC #6411 Lebanon
+Booking confirmation
+Cargo Parties
+Ref:RPC #6411 Lebanon
+General information
+Carrier: Evergreen Shipping
+Routing information
+Departure: 08 Jan 2027 Rotterdam, NL
+Arrival: 30 Jan 2027 Charleston, US
+Place of delivery: - Nashville, US
+Pick-up terminal Delivery
+Reference(s): 560600217775
+Pick-up
+Date: 04 Jan 2027 10:00
+{ref}
+Drop-off terminal
+Date: 05 Jan 2027 14:00
+Reference(s): 560600217775"""
+        for ref in ("", "Reference(s): #6411", "Reference(s): RPC #6411"):
+            with self.subTest(ref=ref):
+                data = parse(template.format(ref=ref))
+                self.assertEqual(data["rpc"], "6411")
+                self.assertEqual(data["fields"]["loading_date"], date(2027, 1, 4))
+                self.assertEqual(data["fields"]["eta_city"], "Charleston")
+        for invalid in (
+            template.format(ref="Reference(s): #6412"),
+            template.format(ref="Reference(s): 560600217775"),
+            template.format(ref="").replace("Ref:RPC #6411 Lebanon", ""),
+            template.format(ref="").replace("Ref:RPC #6411", "Ref:RPC #6412"),
+            template.format(ref="Date: 05 Jan 2027 10:00"),
+            template.format(ref="").replace("Date: 04 Jan 2027 10:00", ""),
+        ):
+            with self.assertRaises(Skip):
+                parse(invalid)
